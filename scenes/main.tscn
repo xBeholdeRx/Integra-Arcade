@@ -1,0 +1,90 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/board_view.gd" id="2_board"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="BoardView" type="Node2D" parent="."]
+position = Vector2(26, 26)
+script = ExtResource("2_board")
+
+[node name="HUD" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 0
+offset_left = 362.0
+offset_top = 26.0
+offset_right = 614.0
+offset_bottom = 334.0
+
+[node name="Panel" type="PanelContainer" parent="HUD"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Margin" type="MarginContainer" parent="HUD/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 10
+
+[node name="VBox" type="VBoxContainer" parent="HUD/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TitleLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "INTEGRA ARCADE"
+horizontal_alignment = 1
+
+[node name="ScoreLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Очки: 0"
+
+[node name="MovesLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Ходы: 0"
+
+[node name="FormLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Форма: Ладья"
+
+[node name="FormButtons" type="VBoxContainer" parent="HUD/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="RookButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
+layout_mode = 2
+focus_mode = 0
+text = "[1] Ладья (прямые)"
+
+[node name="BishopButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
+layout_mode = 2
+focus_mode = 0
+text = "[2] Слон (диагонали)"
+
+[node name="KnightButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
+layout_mode = 2
+focus_mode = 0
+text = "[3] Конь (буквой Г)"
+
+[node name="RestartButton" type="Button" parent="HUD/Panel/Margin/VBox"]
+layout_mode = 2
+focus_mode = 0
+text = "[R] Заново"
+
+[node name="HintLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "Клик по подсвеченной клетке — ход.
+Собирай золотые монеты!"
+autowrap_mode = 3
