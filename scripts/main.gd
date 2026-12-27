@@ -264,20 +264,35 @@ func _trigger_game_over(lethal_cells: Array[Vector2i]) -> void:
 
 
 func _spawn_coin() -> void:
-	var free_cells: Array[Vector2i] = []
+	var chosen_piece: ChessRules.PieceType = _pick_coin_piece()
+	var valid_cells: Array[Vector2i] = _get_spawnable_cells_for_piece(chosen_piece)
+
+	if valid_cells.is_empty():
+		for fallback_piece: ChessRules.PieceType in ChessRules.ALL_PIECES:
+			valid_cells = _get_spawnable_cells_for_piece(fallback_piece)
+			if not valid_cells.is_empty():
+				chosen_piece = fallback_piece
+				break
+
+	if valid_cells.is_empty():
+		return
+
+	var chosen_cell: Vector2i = valid_cells[_rng.randi_range(0, valid_cells.size() - 1)]
+	_coins.append(CoinData.new(chosen_cell, chosen_piece))
+
+
+func _get_spawnable_cells_for_piece(piece: ChessRules.PieceType) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
 	for y: int in range(ChessRules.BOARD_SIZE):
 		for x: int in range(ChessRules.BOARD_SIZE):
 			var cell: Vector2i = Vector2i(x, y)
 			if cell == _player_cell or _wall_cells.has(cell) or _find_coin_index(cell) != -1:
 				continue
-			free_cells.append(cell)
-
-	if free_cells.is_empty():
-		return
-
-	var chosen_cell: Vector2i = free_cells[_rng.randi_range(0, free_cells.size() - 1)]
-	var chosen_piece: ChessRules.PieceType = _pick_coin_piece()
-	_coins.append(CoinData.new(chosen_cell, chosen_piece))
+			# Гарантируем, что на клетку можно зайти целевой фигурой (исключаем заблокированные углы)
+			if ChessRules.get_valid_moves(cell, piece, _wall_cells).is_empty():
+				continue
+			cells.append(cell)
+	return cells
 
 
 func _pick_coin_piece() -> ChessRules.PieceType:
