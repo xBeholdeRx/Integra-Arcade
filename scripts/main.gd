@@ -20,8 +20,9 @@ const EXPANSION_BREATHER_DURATION: float = 1.2
 const FIRST_ARTIFACT_COIN: int = 6
 const ARTIFACT_EVERY_COINS: int = 8
 const ARTIFACT_TTL_MOVES: int = 6
-const SLOW_MO_MULTIPLIER: float = 1.45
-const QUEEN_DURATION_MOVES: int = 2
+const SLOW_DURATION_SECONDS: float = 10.0
+const SLOW_MAX_REDUCTION: float = 0.25
+const QUEEN_DURATION_SECONDS: float = 5.0
 
 enum AppState {
 	MAIN_MENU,
@@ -132,9 +133,8 @@ var _coins_collected: int = 0
 var _artifact: ArtifactData
 var _next_artifact_coin: int = FIRST_ARTIFACT_COIN
 var _has_shield: bool = false
-var _slow_waves_left: int = 0
-var _current_wave_slowed: bool = false
-var _queen_moves_left: int = 0
+var _slow_timer: float = 0.0
+var _queen_timer: float = 0.0
 var _saved_piece_before_queen: ChessRules.PieceType = ChessRules.PieceType.ROOK
 
 var _hazard_phase: HazardPhase = HazardPhase.WAITING_FIRST_MOVE
@@ -212,6 +212,33 @@ func _process(delta: float) -> void:
 	if _app_state != AppState.PLAYING or _is_modal_open():
 		return
 
+	var buff_hud_dirty: bool = false
+
+	# Таймер руны замедления (10 сек: от -25% скорости, восстановление по 10% каждую секунду)
+	if _slow_timer > 0.0:
+		_slow_timer = maxf(_slow_timer - delta, 0.0)
+		buff_hud_dirty = true
+		if _slow_timer <= 0.0:
+			board_view.set_artifact_and_buffs(_artifact, _has_shield, false)
+
+	# Таймер Короны Ферзя (5 сек беспрепятственного движения без траты зарядов ходов)
+	if _queen_timer > 0.0:
+		_queen_timer = maxf(_queen_timer - delta, 0.0)
+		buff_hud_dirty = true
+		if _queen_timer <= 0.0:
+			_current_piece = _saved_piece_before_queen
+			board_view.trigger_transform_bounce()
+			board_view.spawn_sparks(_player_cell, ChessRules.get_piece_color(_current_piece), 8)
+			_refresh_state(false)
+			buff_hud_dirty = false
+
+	if buff_hud_dirty:
+		_update_buff_hint()
+		if _queen_timer > 0.0:
+			form_label.text = "Ферзь: %.1fс" % _queen_timer
+
+	var hazard_delta: float = delta * _get_hazard_time_scale()
+
 	match _hazard_phase:
 		HazardPhase.WAITING_FIRST_MOVE:
 			return
@@ -220,7 +247,7 @@ func _process(delta: float) -> void:
 			if _hazard_timer <= 0.0:
 				_spawn_next_hazard()
 		HazardPhase.WARNING:
-			_hazard_timer -= delta
+			_hazard_timer -= hazard_delta
 			if _hazard_timer <= 0.0:
 				_resolve_hazard_strike()
 			else:
@@ -229,7 +256,7 @@ func _process(delta: float) -> void:
 				danger_bar.value = progress
 				_update_timer_label()
 		HazardPhase.WAVE_TELEGRAPH:
-			_hazard_timer -= delta
+			_hazard_timer -= hazard_delta
 			if _hazard_timer <= 0.0:
 				_hazard_phase = HazardPhase.WAVE_ROLLING
 				_advance_rolling_wave()
@@ -237,9 +264,16 @@ func _process(delta: float) -> void:
 				danger_bar.value = _get_warning_progress()
 				_update_timer_label()
 		HazardPhase.WAVE_ROLLING:
-			_hazard_timer -= delta
+			_hazard_timer -= hazard_delta
 			if _hazard_timer <= 0.0:
 				_advance_rolling_wave()
+
+
+func _get_hazard_time_scale() -> float:
+	if _slow_timer <= 0.0:
+		return 1.0
+	var remaining_ratio: float = clampf(_slow_timer / SLOW_DURATION_SECONDS, 0.0, 1.0)
+	return 1.0 - SLOW_MAX_REDUCTION * remaining_ratio
 
 
 func _input(event: InputEvent) -> void:
@@ -355,9 +389,8 @@ func _prepare_board_for_new_run(blitz: bool) -> void:
 	_artifact = null
 	_next_artifact_coin = FIRST_ARTIFACT_COIN
 	_has_shield = false
-	_slow_waves_left = 0
-	_current_wave_slowed = false
-	_queen_moves_left = 0
+	_slow_timer = 0.0
+	_queen_timer = 0.0
 	_saved_piece_before_queen = ChessRules.PieceType.ROOK
 
 	_hazard_phase = HazardPhase.WAITING_FIRST_MOVE
@@ -590,7 +623,7 @@ func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 	if _app_state != AppState.PLAYING or _is_modal_open():
 		return
 	# Во время действия Короны Ферзя форма закреплена за Ферзём
-	if _queen_moves_left > 0:
+	if _queen_timer > 0.0:
 		return
 	if _current_piece == new_piece:
 		return
@@ -608,15 +641,16 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	if not _valid_moves.has(target_cell):
 		return
 
-	var was_queen_before_move: bool = _queen_moves_left > 0
+	var is_queen_free_move: bool = _queen_timer > 0.0
 
 	_player_cell = target_cell
 	_moves_count += 1
-	_moves_since_last_coin += 1
+	if not is_queen_free_move:
+		_moves_since_last_coin += 1
 
 	# Если игрок сам шагнул прямо в горящий фронт идущей волны
 	if _hazard_phase == HazardPhase.WAVE_ROLLING and _wave_burning_cells.has(_player_cell):
-		if _try_consume_shield():
+		if _try_consume_shield("ЩИТ!"):
 			_clear_active_wave()
 			_hazard_phase = HazardPhase.COOLDOWN
 			_hazard_timer = 0.65
@@ -631,6 +665,10 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		if _artifact.moves_left <= 0:
 			_artifact = null
 
+	# Если только что подобрали Корону Ферзя — этот ход тоже не тратит заряд
+	if _queen_timer > 0.0:
+		is_queen_free_move = true
+
 	var expanded: bool = false
 	if _try_collect_coin_at_player():
 		_moves_since_last_coin = 0
@@ -640,22 +678,20 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	else:
 		if not picked_artifact:
 			_sfx.play_move()
-		if _moves_since_last_coin > COMBO_MAX_MOVES:
-			_combo = 0
-		_moves_left_for_coin -= 1
-		if _moves_left_for_coin <= 0:
-			_warning_cells.clear()
-			_clear_active_wave()
-			_trigger_game_over([], "Не взял монету за 5 ходов!")
-			return
-
-	# Отсчитываем ходы Короны Ферзя (только если форма уже была активна до этого хода)
-	if was_queen_before_move and _queen_moves_left > 0:
-		_queen_moves_left -= 1
-		if _queen_moves_left <= 0:
-			_current_piece = _saved_piece_before_queen
-			board_view.trigger_transform_bounce()
-			board_view.spawn_sparks(_player_cell, ChessRules.get_piece_color(_current_piece), 8)
+		if not is_queen_free_move:
+			if _moves_since_last_coin > COMBO_MAX_MOVES:
+				_combo = 0
+			_moves_left_for_coin -= 1
+			if _moves_left_for_coin <= 0:
+				# Руна щита спасает 1 раз даже при превышении лимита 5 ходов!
+				if _try_consume_shield("ЩИТ! +5х"):
+					_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
+					_moves_since_last_coin = 0
+				else:
+					_warning_cells.clear()
+					_clear_active_wave()
+					_trigger_game_over([], "Не взял монету за 5 ходов!")
+					return
 
 	if expanded:
 		_refresh_state(false)
@@ -668,7 +704,7 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	_refresh_state(true)
 
 
-func _try_consume_shield() -> bool:
+func _try_consume_shield(popup_text: String = "ЩИТ!") -> bool:
 	if not _has_shield:
 		return false
 
@@ -677,7 +713,7 @@ func _try_consume_shield() -> bool:
 	if _settings.screen_shake:
 		board_view.trigger_shake(6.0, 0.22)
 	board_view.spawn_sparks(_player_cell, Color(0.32, 0.86, 1.0, 1.0), 20)
-	board_view.spawn_score_popup(_player_cell, "ЩИТ!", Color(0.45, 0.90, 1.0, 1.0))
+	board_view.spawn_score_popup(_player_cell, popup_text, Color(0.45, 0.90, 1.0, 1.0))
 	return true
 
 
@@ -696,15 +732,15 @@ func _try_collect_artifact_at_player() -> bool:
 			_has_shield = true
 			board_view.spawn_score_popup(_player_cell, "ЩИТ!", col)
 		ArtifactData.ArtifactType.HOURGLASS:
-			_slow_waves_left = 2
-			board_view.spawn_score_popup(_player_cell, "ЗАМЕДЛ!", col)
+			_slow_timer = SLOW_DURATION_SECONDS
+			board_view.spawn_score_popup(_player_cell, "-25% 10с!", col)
 		ArtifactData.ArtifactType.QUEEN_CROWN:
 			if _current_piece != ChessRules.PieceType.QUEEN:
 				_saved_piece_before_queen = _current_piece
 			_current_piece = ChessRules.PieceType.QUEEN
-			_queen_moves_left = QUEEN_DURATION_MOVES
+			_queen_timer = QUEEN_DURATION_SECONDS
 			board_view.trigger_transform_bounce()
-			board_view.spawn_score_popup(_player_cell, "ФЕРЗЬ!", col)
+			board_view.spawn_score_popup(_player_cell, "ФЕРЗЬ 5с!", col)
 
 	return true
 
@@ -845,17 +881,7 @@ func _clear_active_wave() -> void:
 	_active_wave = null
 	_wave_step_index = -1
 	_wave_burning_cells.clear()
-	_current_wave_slowed = false
 	board_view.clear_wave_visuals()
-
-
-func _consume_slow_multiplier() -> float:
-	if _slow_waves_left > 0:
-		_slow_waves_left -= 1
-		_current_wave_slowed = true
-		return SLOW_MO_MULTIPLIER
-	_current_wave_slowed = false
-	return 1.0
 
 
 func _spawn_next_hazard() -> void:
@@ -878,10 +904,6 @@ func _spawn_rolling_wave() -> void:
 	if _active_wave.is_empty():
 		_spawn_warning_wave()
 		return
-
-	var slow_mult: float = _consume_slow_multiplier()
-	_active_wave.telegraph_duration *= slow_mult
-	_active_wave.step_interval *= slow_mult
 
 	_wave_step_index = -1
 	_wave_burning_cells.clear()
@@ -953,8 +975,7 @@ func _spawn_warning_wave() -> void:
 		_board_size,
 		_is_blitz
 	)
-	var slow_mult: float = _consume_slow_multiplier()
-	_current_warning_duration = HazardDirector.get_warning_duration(_score, _is_blitz) * slow_mult
+	_current_warning_duration = HazardDirector.get_warning_duration(_score, _is_blitz)
 	_hazard_phase = HazardPhase.WARNING
 	_hazard_timer = _current_warning_duration
 	_refresh_state(true)
@@ -963,10 +984,9 @@ func _spawn_warning_wave() -> void:
 func _resolve_hazard_strike() -> void:
 	var strike_cells: Array[Vector2i] = _warning_cells.duplicate()
 	_warning_cells.clear()
-	_current_wave_slowed = false
 
 	if strike_cells.has(_player_cell):
-		if _try_consume_shield():
+		if _try_consume_shield("ЩИТ!"):
 			board_view.flash_strike(strike_cells, false)
 			_hazard_phase = HazardPhase.COOLDOWN
 			_hazard_timer = 0.65
@@ -1090,7 +1110,7 @@ func _get_warning_progress() -> float:
 func _refresh_state(animate_move: bool) -> void:
 	_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _wall_cells, _board_size)
 	var board_locked: bool = (_app_state != AppState.PLAYING) or _is_modal_open()
-	board_view.set_artifact_and_buffs(_artifact, _has_shield, _current_wave_slowed or _slow_waves_left > 0)
+	board_view.set_artifact_and_buffs(_artifact, _has_shield, _slow_timer > 0.0)
 	board_view.set_board_state(
 		_board_size,
 		_player_cell,
@@ -1120,8 +1140,8 @@ func _update_hud() -> void:
 	_update_coin_pips()
 	danger_bar.value = _get_warning_progress()
 
-	if _queen_moves_left > 0:
-		form_label.text = "Ферзь (%d х.)!" % _queen_moves_left
+	if _queen_timer > 0.0:
+		form_label.text = "Ферзь: %.1fс" % _queen_timer
 	else:
 		form_label.text = "Форма: %s" % ChessRules.get_piece_name(_current_piece)
 	form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(_current_piece))
@@ -1147,7 +1167,7 @@ func _update_hud() -> void:
 	knight_button.text = "[%s] Конь (Г) прыжок" % SettingsManager.get_key_label(_settings.key_knight)
 	restart_button.text = "[%s] Заново" % SettingsManager.get_key_label(_settings.key_restart)
 
-	var can_act: bool = (_app_state == AppState.PLAYING) and not _is_modal_open() and _queen_moves_left <= 0
+	var can_act: bool = (_app_state == AppState.PLAYING) and not _is_modal_open() and _queen_timer <= 0.0
 	rook_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.ROOK
 	bishop_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.BISHOP
 	knight_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.KNIGHT
@@ -1157,11 +1177,11 @@ func _update_buff_hint() -> void:
 	var tags: Array[String] = []
 	if _has_shield:
 		tags.append("ЩИТ")
-	if _slow_waves_left > 0 or _current_wave_slowed:
-		var total_slow: int = _slow_waves_left + (1 if _current_wave_slowed else 0)
-		tags.append("ЗАМЕДЛ:%d" % total_slow)
-	if _queen_moves_left > 0:
-		tags.append("ФЕРЗЬ:%d" % _queen_moves_left)
+	if _slow_timer > 0.0:
+		var pct: int = roundi((1.0 - _get_hazard_time_scale()) * 100.0)
+		tags.append("-%d%%:%.0fс" % [pct, ceilf(_slow_timer)])
+	if _queen_timer > 0.0:
+		tags.append("ФЕРЗЬ:%.1fс" % _queen_timer)
 
 	if not tags.is_empty():
 		hint_label.text = "Баффы: " + " | ".join(tags)
