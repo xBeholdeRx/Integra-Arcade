@@ -7,8 +7,7 @@ extends Node2D
 const START_CELL: Vector2i = Vector2i(3, 3)
 const WALL_COUNT: int = 6
 const TARGET_COIN_COUNT: int = 2
-const POINTS_BASE_COIN: int = 10
-const POINTS_MATCH_COIN: int = 30
+const POINTS_PER_COIN: int = 10
 const HAZARD_WARNING_DURATION: float = 1.5
 const HAZARD_COOLDOWN_DURATION: float = 0.45
 const SAVE_PATH: String = "user://save_data.cfg"
@@ -189,26 +188,7 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 
 	_player_cell = target_cell
 	_moves_count += 1
-
-	# Подбор монеты: +30 если совпала фигура, +10 если взята другой фигурой
-	var coin_index: int = _find_coin_index(_player_cell)
-	if coin_index != -1:
-		var collected: CoinData = _coins[coin_index]
-		_coins.remove_at(coin_index)
-		var is_match: bool = collected.target_piece == _current_piece
-		var gained: int = POINTS_MATCH_COIN if is_match else POINTS_BASE_COIN
-		_score += gained
-
-		var popup_text: String = "+%d!" % gained if is_match else "+%d" % gained
-		var popup_color: Color = (
-			ChessRules.get_piece_color(collected.target_piece)
-			if is_match
-			else Color(0.85, 0.88, 0.94, 1.0)
-		)
-		board_view.spawn_score_popup(_player_cell, popup_text, popup_color)
-
-		_check_and_save_best_score()
-		_spawn_coin()
+	_try_collect_coin_at_player()
 
 	# Запускаем цикл реалтайм-атак после первого хода игрока
 	if _hazard_phase == HazardPhase.WAITING_FIRST_MOVE:
@@ -216,6 +196,26 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		return
 
 	_refresh_state(true)
+
+
+func _try_collect_coin_at_player() -> void:
+	var coin_index: int = _find_coin_index(_player_cell)
+	if coin_index == -1:
+		return
+
+	var coin: CoinData = _coins[coin_index]
+	if coin.target_piece != _current_piece:
+		return
+
+	_coins.remove_at(coin_index)
+	_score += POINTS_PER_COIN
+	board_view.spawn_score_popup(
+		_player_cell,
+		"+%d" % POINTS_PER_COIN,
+		ChessRules.get_piece_color(coin.target_piece)
+	)
+	_check_and_save_best_score()
+	_spawn_coin()
 
 
 func _find_coin_index(cell: Vector2i) -> int:

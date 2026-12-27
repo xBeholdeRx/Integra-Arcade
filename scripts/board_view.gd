@@ -173,9 +173,9 @@ func local_to_grid(local_pos: Vector2) -> Vector2i:
 	)
 
 
-func _has_coin_at(cell: Vector2i) -> bool:
+func _has_matching_coin_at(cell: Vector2i) -> bool:
 	for coin: CoinData in _coins:
-		if coin.cell == cell:
+		if coin.cell == cell and coin.target_piece == _player_piece:
 			return true
 	return false
 
@@ -257,11 +257,11 @@ func _draw() -> void:
 				TILE_SIZE - 4,
 				TILE_SIZE - 4
 			)
-			var has_coin: bool = _has_coin_at(move_cell)
+			var has_matching_coin: bool = _has_matching_coin_at(move_cell)
 			var is_warning: bool = _warning_cells.has(move_cell)
 			if not is_warning:
-				draw_rect(move_rect, COLOR_COIN_TARGET if has_coin else COLOR_MOVE_FILL, true)
-			if not has_coin:
+				draw_rect(move_rect, COLOR_COIN_TARGET if has_matching_coin else COLOR_MOVE_FILL, true)
+			if not has_matching_coin:
 				var dot_color: Color = COLOR_MOVE_DANGER_DOT if is_warning else COLOR_MOVE_DOT
 				draw_circle(grid_to_local_center(move_cell), 4.0, dot_color)
 

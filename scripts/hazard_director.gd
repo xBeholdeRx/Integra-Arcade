@@ -22,9 +22,9 @@ static func generate_warnings(
 	score: int
 ) -> Array[Vector2i]:
 	var pattern_count: int = 1
-	if score >= 80:
+	if score >= 50:
 		pattern_count = 2
-	if score >= 200:
+	if score >= 120:
 		pattern_count = 3
 
 	var reachable_cells: Array[Vector2i] = _get_all_reachable_cells(player_cell, wall_cells)
