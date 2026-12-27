@@ -323,7 +323,7 @@ func _update_overlays() -> void:
 
 func _update_main_menu_ui() -> void:
 	menu_best_label.text = "Лучший рекорд: %d" % _settings.best_score
-	menu_controls_label.text = "Фигуры: %s / %s / %s   |   Рестарт: %s   |   Пауза: Esc" % [
+	menu_controls_label.text = "Фигуры: %s/%s/%s | Рестарт: %s | Пауза: Esc" % [
 		SettingsManager.get_key_label(_settings.key_rook),
 		SettingsManager.get_key_label(_settings.key_bishop),
 		SettingsManager.get_key_label(_settings.key_knight),
@@ -333,7 +333,7 @@ func _update_main_menu_ui() -> void:
 
 func _sync_settings_ui() -> void:
 	volume_slider.set_value_no_signal(_settings.sfx_volume * 100.0)
-	volume_label.text = "Громкость SFX: %d%%" % roundi(_settings.sfx_volume * 100.0)
+	volume_label.text = "Звук SFX: %d%%" % roundi(_settings.sfx_volume * 100.0)
 	mute_check.set_pressed_no_signal(_settings.sfx_muted)
 	shake_check.set_pressed_no_signal(_settings.screen_shake)
 	fullscreen_check.set_pressed_no_signal(_settings.fullscreen)
@@ -344,9 +344,9 @@ func _sync_settings_ui() -> void:
 	bind_restart_button.text = "..." if _rebinding_action == "restart" else SettingsManager.get_key_label(_settings.key_restart)
 
 	if _rebinding_action.is_empty():
-		rebind_hint_label.text = "Нажми кнопку, чтобы сменить клавишу."
+		rebind_hint_label.text = "Нажми кнопку для смены."
 	else:
-		rebind_hint_label.text = "Нажми новую клавишу (Esc — отмена)..."
+		rebind_hint_label.text = "Нажми клавишу (Esc — отмена)"
 
 
 func _begin_rebind(action_name: String) -> void:
@@ -356,7 +356,7 @@ func _begin_rebind(action_name: String) -> void:
 
 func _on_volume_changed(val: float) -> void:
 	_settings.sfx_volume = clampf(val / 100.0, 0.0, 1.0)
-	volume_label.text = "Громкость SFX: %d%%" % roundi(val)
+	volume_label.text = "Звук SFX: %d%%" % roundi(val)
 	_sfx.apply_settings(_settings)
 	_sfx.play_ui_click()
 	_settings.save_all()
@@ -658,9 +658,9 @@ func _refresh_state(animate_move: bool) -> void:
 func _update_hud() -> void:
 	var next_goal: int = ArenaPatterns.get_next_threshold(_arena_stage)
 	if next_goal > 0:
-		title_label.text = "INTEGRA %dx%d  (→%d)" % [_board_size, _board_size, next_goal]
+		title_label.text = "INTEGRA %dx%d →%d" % [_board_size, _board_size, next_goal]
 	else:
-		title_label.text = "INTEGRA %dx%d  MAX" % [_board_size, _board_size]
+		title_label.text = "INTEGRA %dx%d MAX" % [_board_size, _board_size]
 
 	score_label.text = "Очки: %d" % _score
 	best_label.text = "Рекорд: %d" % _settings.best_score
@@ -670,15 +670,15 @@ func _update_hud() -> void:
 	elif _moves_left_for_coin == 2:
 		coin_moves_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.28, 1.0))
 	else:
-		coin_moves_label.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98, 1.0))
+		coin_moves_label.add_theme_color_override("font_color", Color(0.92, 0.90, 0.96, 1.0))
 
-	form_label.text = "Форма: %s  (ход %d)" % [ChessRules.get_piece_name(_current_piece), _moves_count]
+	form_label.text = "Форма: %s (х.%d)" % [ChessRules.get_piece_name(_current_piece), _moves_count]
 	form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(_current_piece))
 	_update_timer_label()
 
-	rook_button.text = "[%s] Ладья (+) — прямые" % SettingsManager.get_key_label(_settings.key_rook)
-	bishop_button.text = "[%s] Слон (×) — диагонали" % SettingsManager.get_key_label(_settings.key_bishop)
-	knight_button.text = "[%s] Конь (Г) — через стены" % SettingsManager.get_key_label(_settings.key_knight)
+	rook_button.text = "[%s] Ладья (+) прямые" % SettingsManager.get_key_label(_settings.key_rook)
+	bishop_button.text = "[%s] Слон (×) диаг." % SettingsManager.get_key_label(_settings.key_bishop)
+	knight_button.text = "[%s] Конь (Г) прыжок" % SettingsManager.get_key_label(_settings.key_knight)
 	restart_button.text = "[%s] Заново" % SettingsManager.get_key_label(_settings.key_restart)
 
 	var can_act: bool = (_app_state == AppState.PLAYING) and not _settings_open
