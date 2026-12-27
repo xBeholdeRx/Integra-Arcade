@@ -2,26 +2,26 @@ class_name HazardDirector
 extends RefCounted
 
 ## Генерирует телеграфируемые атаки на динамической доске (7x7 .. 10x10) с учётом стен.
-## Постепенно усложняет набор паттернов и ускоряет таймер удара:
-## 2.2с на старте, -0.1с за каждые 100 очков, минимум 1.5с (на 700+ очках).
-## Всегда гарантирует честный безопасный выход для игрока.
+## - Обычные атаки: 10 паттернов, ускорение с 2.2с до 1.5с (-0.1с каждые 100 очков).
+## - Волновые атаки (с 250+ очков): проходят постепенно, клетка за клеткой.
 
 const BASE_WARNING_DURATION: float = 2.2
 const MIN_WARNING_DURATION: float = 1.5
 const SPEEDUP_STEP_SCORE: int = 100
 const SPEEDUP_STEP_SECONDS: float = 0.1
+const WAVE_UNLOCK_SCORE: int = 250
 
 enum PatternType {
-	ROW,           # 0+: горизонтальная линия
-	COLUMN,        # 0+: вертикальная линия
-	DIAGONAL,      # 0+: одна диагональ
-	CROSS,         # 80+: «Крест Ладьи» (строка + столбец)
-	BOMB_3X3,      # 80+: взрыв 3x3
-	X_SLASH,       # 200+: «Крест Слона» (обе диагонали)
-	KNIGHT_RING,   # 200+: все 8 клеток хода Коня вокруг цели
-	DOUBLE_RAILS,  # 200+: две параллельные линии (коридор)
-	BORDER_FRAME,  # 450+: сжатие по внешнему периметру доски
-	CHECKER_BURST, # 450+: шахматная вспышка 5x5 одного цвета
+	ROW,
+	COLUMN,
+	DIAGONAL,
+	CROSS,
+	BOMB_3X3,
+	X_SLASH,
+	KNIGHT_RING,
+	DOUBLE_RAILS,
+	BORDER_FRAME,
+	CHECKER_BURST,
 }
 
 const TIER_1_PATTERNS: Array[PatternType] = [
@@ -66,6 +66,13 @@ const TIER_4_PATTERNS: Array[PatternType] = [
 static func get_warning_duration(score: int) -> float:
 	var steps: int = floori(float(maxi(score, 0)) / float(SPEEDUP_STEP_SCORE))
 	return maxf(MIN_WARNING_DURATION, BASE_WARNING_DURATION - float(steps) * SPEEDUP_STEP_SECONDS)
+
+
+static func should_spawn_wave_attack(rng: RandomNumberGenerator, score: int) -> bool:
+	if score < WAVE_UNLOCK_SCORE:
+		return false
+	var chance: float = 0.42 if score < 750 else 0.50
+	return rng.randf() < chance
 
 
 static func generate_warnings(
@@ -114,7 +121,6 @@ static func generate_warnings(
 	if not fallback_escape_candidate.is_empty():
 		return fallback_escape_candidate
 
-	# Запасной честный вариант
 	var fallback: Array[Vector2i] = []
 	for cell: Vector2i in _make_row(player_cell.y, board_size):
 		if not wall_cells.has(cell):
@@ -123,6 +129,229 @@ static func generate_warnings(
 		return fallback
 
 	return []
+
+
+## Генерирует волновую атаку (клетка за клеткой), доступную с 250+ очков.
+static func generate_wave_attack(
+	rng: RandomNumberGenerator,
+	player_cell: Vector2i,
+	wall_cells: Array[Vector2i],
+	score: int,
+	board_size: int = ChessRules.DEFAULT_BOARD_SIZE
+) -> WaveAttack:
+	var wave: WaveAttack = WaveAttack.new()
+	var speed_steps: int = floori(float(maxi(score - WAVE_UNLOCK_SCORE, 0)) / 150.0)
+	wave.telegraph_duration = maxf(0.65, 0.85 - float(speed_steps) * 0.03)
+	wave.step_interval = maxf(0.15, 0.24 - float(speed_steps) * 0.015)
+
+	var kinds: Array[String] = ["row", "col", "diag"]
+	if score >= 500:
+		kinds.append("wall_sweep")
+	if score >= 750:
+		kinds.append("ring")
+		kinds.append("double_sweep")
+
+	var chosen: String = kinds[rng.randi_range(0, kinds.size() - 1)]
+	match chosen:
+		"row":
+			_build_row_wave(wave, rng, player_cell, wall_cells, board_size)
+		"col":
+			_build_col_wave(wave, rng, player_cell, wall_cells, board_size)
+		"diag":
+			_build_diag_wave(wave, rng, player_cell, wall_cells, board_size)
+		"wall_sweep":
+			_build_wall_sweep_wave(wave, rng, wall_cells, board_size)
+		"ring":
+			_build_ring_wave(wave, rng, player_cell, wall_cells, board_size)
+		"double_sweep":
+			_build_double_sweep_wave(wave, rng, player_cell, wall_cells, board_size)
+
+	return wave
+
+
+static func _build_row_wave(
+	wave: WaveAttack,
+	rng: RandomNumberGenerator,
+	player_cell: Vector2i,
+	wall_cells: Array[Vector2i],
+	board_size: int
+) -> void:
+	wave.wave_name = "Огненная волна"
+	var from_left: bool = rng.randf() < 0.5
+	wave.direction = Vector2i(1, 0) if from_left else Vector2i(-1, 0)
+
+	var rows: Array[int] = [player_cell.y]
+	var second_row: int = (player_cell.y + rng.randi_range(2, board_size - 2)) % board_size
+	if not rows.has(second_row):
+		rows.append(second_row)
+
+	for step_i: int in range(board_size):
+		var x: int = step_i if from_left else (board_size - 1 - step_i)
+		var step_cells: Array[Vector2i] = []
+		for ry: int in rows:
+			var cell: Vector2i = Vector2i(x, ry)
+			if not wall_cells.has(cell):
+				step_cells.append(cell)
+		wave.steps.append(step_cells)
+
+
+static func _build_col_wave(
+	wave: WaveAttack,
+	rng: RandomNumberGenerator,
+	player_cell: Vector2i,
+	wall_cells: Array[Vector2i],
+	board_size: int
+) -> void:
+	wave.wave_name = "Огненная волна"
+	var from_top: bool = rng.randf() < 0.5
+	wave.direction = Vector2i(0, 1) if from_top else Vector2i(0, -1)
+
+	var cols: Array[int] = [player_cell.x]
+	var second_col: int = (player_cell.x + rng.randi_range(2, board_size - 2)) % board_size
+	if not cols.has(second_col):
+		cols.append(second_col)
+
+	for step_i: int in range(board_size):
+		var y: int = step_i if from_top else (board_size - 1 - step_i)
+		var step_cells: Array[Vector2i] = []
+		for cx: int in cols:
+			var cell: Vector2i = Vector2i(cx, y)
+			if not wall_cells.has(cell):
+				step_cells.append(cell)
+		wave.steps.append(step_cells)
+
+
+static func _build_diag_wave(
+	wave: WaveAttack,
+	rng: RandomNumberGenerator,
+	player_cell: Vector2i,
+	wall_cells: Array[Vector2i],
+	board_size: int
+) -> void:
+	wave.wave_name = "Диагональная волна"
+	var main_diag: bool = rng.randf() < 0.5
+	var reverse: bool = rng.randf() < 0.5
+	var step_dir: Vector2i = Vector2i(1, 1) if main_diag else Vector2i(1, -1)
+	if reverse:
+		step_dir = -step_dir
+	wave.direction = step_dir
+
+	var anchors: Array[Vector2i] = [player_cell]
+	var shift_x: int = player_cell.x + (2 if player_cell.x + 2 < board_size else -2)
+	var shift_anchor: Vector2i = Vector2i(clampi(shift_x, 0, board_size - 1), player_cell.y)
+	if shift_anchor != player_cell:
+		anchors.append(shift_anchor)
+
+	var lines: Array = []
+	var max_len: int = 0
+	for anchor: Vector2i in anchors:
+		var start: Vector2i = anchor
+		while ChessRules.is_inside_board(start - step_dir, board_size):
+			start -= step_dir
+		var line: Array = []
+		var cur: Vector2i = start
+		while ChessRules.is_inside_board(cur, board_size):
+			line.append(cur)
+			cur += step_dir
+		lines.append(line)
+		max_len = maxi(max_len, line.size())
+
+	for step_i: int in range(max_len):
+		var step_cells: Array[Vector2i] = []
+		for raw_line: Variant in lines:
+			var line: Array = raw_line as Array
+			if step_i < line.size():
+				var cell: Vector2i = line[step_i] as Vector2i
+				if not wall_cells.has(cell) and not step_cells.has(cell):
+					step_cells.append(cell)
+		wave.steps.append(step_cells)
+
+
+static func _build_wall_sweep_wave(
+	wave: WaveAttack,
+	rng: RandomNumberGenerator,
+	wall_cells: Array[Vector2i],
+	board_size: int
+) -> void:
+	wave.wave_name = "Широкий вал"
+	var horizontal: bool = rng.randf() < 0.5
+	var forward: bool = rng.randf() < 0.5
+
+	if horizontal:
+		wave.direction = Vector2i(1, 0) if forward else Vector2i(-1, 0)
+		for step_i: int in range(board_size):
+			var x: int = step_i if forward else (board_size - 1 - step_i)
+			var step_cells: Array[Vector2i] = []
+			for y: int in range(board_size):
+				var cell: Vector2i = Vector2i(x, y)
+				if not wall_cells.has(cell):
+					step_cells.append(cell)
+			wave.steps.append(step_cells)
+	else:
+		wave.direction = Vector2i(0, 1) if forward else Vector2i(0, -1)
+		for step_i: int in range(board_size):
+			var y: int = step_i if forward else (board_size - 1 - step_i)
+			var step_cells: Array[Vector2i] = []
+			for x: int in range(board_size):
+				var cell: Vector2i = Vector2i(x, y)
+				if not wall_cells.has(cell):
+					step_cells.append(cell)
+			wave.steps.append(step_cells)
+
+
+static func _build_ring_wave(
+	wave: WaveAttack,
+	rng: RandomNumberGenerator,
+	player_cell: Vector2i,
+	wall_cells: Array[Vector2i],
+	board_size: int
+) -> void:
+	wave.wave_name = "Ударное кольцо"
+	wave.direction = Vector2i.ZERO
+	var center: Vector2i = Vector2i(
+		rng.randi_range(1, board_size - 2),
+		rng.randi_range(1, board_size - 2)
+	)
+	if center == player_cell:
+		center.x = (center.x + 2) % board_size
+
+	var max_radius: int = board_size - 1
+	for radius: int in range(0, max_radius + 1):
+		var ring_cells: Array[Vector2i] = []
+		for y: int in range(board_size):
+			for x: int in range(board_size):
+				var dist: int = maxi(absi(x - center.x), absi(y - center.y))
+				if dist == radius:
+					var cell: Vector2i = Vector2i(x, y)
+					if not wall_cells.has(cell):
+						ring_cells.append(cell)
+		if not ring_cells.is_empty():
+			wave.steps.append(ring_cells)
+
+
+static func _build_double_sweep_wave(
+	wave: WaveAttack,
+	rng: RandomNumberGenerator,
+	player_cell: Vector2i,
+	wall_cells: Array[Vector2i],
+	board_size: int
+) -> void:
+	wave.wave_name = "Перекрёстная волна"
+	var from_left: bool = rng.randf() < 0.5
+	var from_top: bool = rng.randf() < 0.5
+	wave.direction = Vector2i(1 if from_left else -1, 1 if from_top else -1)
+
+	for step_i: int in range(board_size):
+		var x: int = step_i if from_left else (board_size - 1 - step_i)
+		var y: int = step_i if from_top else (board_size - 1 - step_i)
+		var step_cells: Array[Vector2i] = []
+		var row_cell: Vector2i = Vector2i(x, player_cell.y)
+		var col_cell: Vector2i = Vector2i(player_cell.x, y)
+		if not wall_cells.has(row_cell):
+			step_cells.append(row_cell)
+		if not wall_cells.has(col_cell) and not step_cells.has(col_cell):
+			step_cells.append(col_cell)
+		wave.steps.append(step_cells)
 
 
 static func _build_coin_maps(
@@ -159,7 +388,6 @@ static func _has_safe_route_to_coin(
 
 		for i: int in range(coins.size()):
 			var coin: CoinData = coins[i]
-			# Вариант 1: этим же безопасным ходом сразу забираем монету её фигурой (1 ход)
 			if safe_cell == coin.cell:
 				var direct_moves: Array[Vector2i] = ChessRules.get_valid_moves(
 					player_cell,
@@ -170,7 +398,6 @@ static func _has_safe_route_to_coin(
 				if direct_moves.has(coin.cell):
 					return true
 
-			# Вариант 2: после безопасного хода остаётся путь до монеты в пределах бюджета (<= 4 ходов)
 			var reach_map: Dictionary = coin_maps[i]
 			if reach_map.has(safe_cell) and 1 + int(reach_map[safe_cell]) <= moves_budget:
 				return true
@@ -230,7 +457,6 @@ static func _pick_pattern_cells(
 	board_size: int
 ) -> Array[Vector2i]:
 	var pattern: PatternType
-	# Умный контр-пик, если нужная атака уже открыта на текущем уровне очков
 	if target_player and current_piece == ChessRules.PieceType.ROOK and pool.has(PatternType.CROSS) and rng.randf() < 0.38:
 		pattern = PatternType.CROSS
 	elif target_player and current_piece == ChessRules.PieceType.BISHOP and pool.has(PatternType.X_SLASH) and rng.randf() < 0.35:

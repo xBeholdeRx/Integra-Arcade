@@ -27,6 +27,8 @@ enum HazardPhase {
 	WAITING_FIRST_MOVE,
 	COOLDOWN,
 	WARNING,
+	WAVE_TELEGRAPH,
+	WAVE_ROLLING,
 }
 
 @onready var board_view: BoardView = $BoardView
@@ -113,6 +115,9 @@ var _coins_collected: int = 0
 var _hazard_phase: HazardPhase = HazardPhase.WAITING_FIRST_MOVE
 var _hazard_timer: float = 0.0
 var _current_warning_duration: float = HazardDirector.BASE_WARNING_DURATION
+var _active_wave: WaveAttack
+var _wave_step_index: int = -1
+var _wave_burning_cells: Array[Vector2i] = []
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
@@ -181,7 +186,7 @@ func _process(delta: float) -> void:
 		HazardPhase.COOLDOWN:
 			_hazard_timer -= delta
 			if _hazard_timer <= 0.0:
-				_spawn_warning_wave()
+				_spawn_next_hazard()
 		HazardPhase.WARNING:
 			_hazard_timer -= delta
 			if _hazard_timer <= 0.0:
@@ -191,6 +196,18 @@ func _process(delta: float) -> void:
 				board_view.set_warning_progress(progress)
 				danger_bar.value = progress
 				_update_timer_label()
+		HazardPhase.WAVE_TELEGRAPH:
+			_hazard_timer -= delta
+			if _hazard_timer <= 0.0:
+				_hazard_phase = HazardPhase.WAVE_ROLLING
+				_advance_rolling_wave()
+			else:
+				danger_bar.value = _get_warning_progress()
+				_update_timer_label()
+		HazardPhase.WAVE_ROLLING:
+			_hazard_timer -= delta
+			if _hazard_timer <= 0.0:
+				_advance_rolling_wave()
 
 
 func _input(event: InputEvent) -> void:
@@ -300,10 +317,14 @@ func _prepare_board_for_new_run() -> void:
 	_hazard_phase = HazardPhase.WAITING_FIRST_MOVE
 	_hazard_timer = 0.0
 	_current_warning_duration = HazardDirector.BASE_WARNING_DURATION
+	_active_wave = null
+	_wave_step_index = -1
+	_wave_burning_cells.clear()
 	_coins.clear()
 	_warning_cells.clear()
 
 	board_view.clear_strike()
+	board_view.clear_wave_visuals()
 	board_view.clear_popups()
 	board_view.clear_banner()
 
@@ -479,6 +500,11 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	_moves_count += 1
 	_moves_since_last_coin += 1
 
+	# Если игрок сам шагнул прямо в горящий фронт идущей волны — поражение
+	if _hazard_phase == HazardPhase.WAVE_ROLLING and _wave_burning_cells.has(_player_cell):
+		_trigger_game_over(_wave_burning_cells, "Шагнул в огненную волну!")
+		return
+
 	var expanded: bool = false
 	if _try_collect_coin_at_player():
 		_moves_since_last_coin = 0
@@ -492,6 +518,7 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		_moves_left_for_coin -= 1
 		if _moves_left_for_coin <= 0:
 			_warning_cells.clear()
+			_clear_active_wave()
 			_trigger_game_over([], "Не взял монету за 5 ходов!")
 			return
 
@@ -500,7 +527,7 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		return
 
 	if _hazard_phase == HazardPhase.WAITING_FIRST_MOVE:
-		_spawn_warning_wave()
+		_spawn_next_hazard()
 		return
 
 	_refresh_state(true)
@@ -584,6 +611,7 @@ func _check_arena_expansion() -> bool:
 		_spawn_coin()
 
 	_warning_cells.clear()
+	_clear_active_wave()
 	board_view.clear_strike()
 	_hazard_phase = HazardPhase.COOLDOWN
 	_hazard_timer = EXPANSION_BREATHER_DURATION
@@ -605,7 +633,85 @@ func _find_coin_index(cell: Vector2i) -> int:
 	return -1
 
 
+func _clear_active_wave() -> void:
+	_active_wave = null
+	_wave_step_index = -1
+	_wave_burning_cells.clear()
+	board_view.clear_wave_visuals()
+
+
+func _spawn_next_hazard() -> void:
+	if HazardDirector.should_spawn_wave_attack(_rng, _score):
+		_spawn_rolling_wave()
+	else:
+		_spawn_warning_wave()
+
+
+func _spawn_rolling_wave() -> void:
+	_warning_cells.clear()
+	_active_wave = HazardDirector.generate_wave_attack(
+		_rng,
+		_player_cell,
+		_wall_cells,
+		_score,
+		_board_size
+	)
+	if _active_wave.is_empty():
+		_spawn_warning_wave()
+		return
+
+	_wave_step_index = -1
+	_wave_burning_cells.clear()
+	_hazard_phase = HazardPhase.WAVE_TELEGRAPH
+	_current_warning_duration = _active_wave.telegraph_duration
+	_hazard_timer = _active_wave.telegraph_duration
+	board_view.set_wave_visuals(
+		_active_wave.get_upcoming_cells(1),
+		_active_wave.get_step_cells(0),
+		[],
+		[],
+		_active_wave.direction
+	)
+	_refresh_state(true)
+
+
+func _advance_rolling_wave() -> void:
+	if _active_wave == null:
+		_hazard_phase = HazardPhase.COOLDOWN
+		_hazard_timer = HAZARD_COOLDOWN_DURATION
+		return
+
+	_wave_step_index += 1
+	if _wave_step_index >= _active_wave.step_count():
+		_clear_active_wave()
+		_hazard_phase = HazardPhase.COOLDOWN
+		_hazard_timer = HAZARD_COOLDOWN_DURATION
+		_refresh_state(false)
+		return
+
+	var burning: Array[Vector2i] = _active_wave.get_step_cells(_wave_step_index)
+	var next_step: Array[Vector2i] = _active_wave.get_step_cells(_wave_step_index + 1)
+	var trail: Array[Vector2i] = _active_wave.get_step_cells(_wave_step_index - 1)
+	var upcoming: Array[Vector2i] = _active_wave.get_upcoming_cells(_wave_step_index + 2)
+
+	_wave_burning_cells = burning
+	board_view.set_wave_visuals(upcoming, next_step, burning, trail, _active_wave.direction)
+
+	if burning.has(_player_cell):
+		_trigger_game_over(burning, "Накрыло волновой атакой!")
+		return
+
+	_sfx.play_wave_tick(_wave_step_index)
+	if _settings.screen_shake and _wave_step_index == 0:
+		board_view.trigger_shake(2.5, 0.12)
+
+	_hazard_timer = _active_wave.step_interval
+	danger_bar.value = float(_wave_step_index + 1) / float(maxi(_active_wave.step_count(), 1))
+	_update_timer_label()
+
+
 func _spawn_warning_wave() -> void:
+	_clear_active_wave()
 	var moves_budget: int = mini(GUARANTEED_COIN_REACH_MOVES, _moves_left_for_coin)
 	_warning_cells = HazardDirector.generate_warnings(
 		_rng,
@@ -729,9 +835,13 @@ func _pick_coin_piece() -> ChessRules.PieceType:
 
 
 func _get_warning_progress() -> float:
-	if _hazard_phase != HazardPhase.WARNING or _current_warning_duration <= 0.0:
-		return 0.0
-	return clampf(1.0 - (_hazard_timer / _current_warning_duration), 0.0, 1.0)
+	if _hazard_phase == HazardPhase.WARNING or _hazard_phase == HazardPhase.WAVE_TELEGRAPH:
+		if _current_warning_duration <= 0.0:
+			return 0.0
+		return clampf(1.0 - (_hazard_timer / _current_warning_duration), 0.0, 1.0)
+	if _hazard_phase == HazardPhase.WAVE_ROLLING and _active_wave != null:
+		return clampf(float(_wave_step_index + 1) / float(maxi(_active_wave.step_count(), 1)), 0.0, 1.0)
+	return 0.0
 
 
 func _refresh_state(animate_move: bool) -> void:
@@ -815,6 +925,10 @@ func _update_timer_label() -> void:
 		timer_label.text = "Пауза"
 	elif _hazard_phase == HazardPhase.WARNING:
 		timer_label.text = "Удар: %.1fс" % maxf(_hazard_timer, 0.0)
+	elif _hazard_phase == HazardPhase.WAVE_TELEGRAPH:
+		timer_label.text = "Волна: %.1fс" % maxf(_hazard_timer, 0.0)
+	elif _hazard_phase == HazardPhase.WAVE_ROLLING and _active_wave != null:
+		timer_label.text = "Волна %d/%d" % [_wave_step_index + 1, _active_wave.step_count()]
 	elif _hazard_phase == HazardPhase.COOLDOWN:
 		timer_label.text = "Удар: ..."
 	else:

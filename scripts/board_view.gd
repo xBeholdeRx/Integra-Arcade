@@ -52,6 +52,11 @@ var _wall_cells: Array[Vector2i] = []
 var _coins: Array[CoinData] = []
 var _warning_cells: Array[Vector2i] = []
 var _warning_progress: float = 0.0
+var _wave_path_cells: Array[Vector2i] = []
+var _wave_next_cells: Array[Vector2i] = []
+var _wave_burning_cells: Array[Vector2i] = []
+var _wave_trail_cells: Array[Vector2i] = []
+var _wave_direction: Vector2i = Vector2i.ZERO
 var _strike_cells: Array[Vector2i] = []
 var _is_game_over: bool = false
 var _hovered_cell: Vector2i = Vector2i(-1, -1)
@@ -238,6 +243,33 @@ func _spawn_dash_afterimages(from_pos: Vector2, to_pos: Vector2, piece: ChessRul
 
 func set_warning_progress(progress: float) -> void:
 	_warning_progress = clampf(progress, 0.0, 1.0)
+	queue_redraw()
+
+
+func set_wave_visuals(
+	path_cells: Array[Vector2i],
+	next_cells: Array[Vector2i],
+	burning_cells: Array[Vector2i],
+	trail_cells: Array[Vector2i],
+	direction: Vector2i
+) -> void:
+	_wave_path_cells = path_cells.duplicate()
+	_wave_next_cells = next_cells.duplicate()
+	_wave_burning_cells = burning_cells.duplicate()
+	_wave_trail_cells = trail_cells.duplicate()
+	_wave_direction = direction
+	for bc: Vector2i in _wave_burning_cells:
+		if _shake_rng.randf() < 0.45:
+			spawn_sparks(bc, Color(1.0, 0.55, 0.20, 1.0), 2)
+	queue_redraw()
+
+
+func clear_wave_visuals() -> void:
+	_wave_path_cells.clear()
+	_wave_next_cells.clear()
+	_wave_burning_cells.clear()
+	_wave_trail_cells.clear()
+	_wave_direction = Vector2i.ZERO
 	queue_redraw()
 
 
@@ -456,22 +488,46 @@ func _draw() -> void:
 			var sigil_tint: Color = Color(1.0, 0.85 + 0.15 * _warning_progress, 0.85, (0.55 + 0.45 * _warning_progress) * urgent_pulse)
 			draw_texture(_tex_hazard_rune, wpos, sigil_tint)
 
+	# 5б. Волновая атака (путь волны -> остывающий след -> надвигающийся фронт -> горящая волна)
+	for pcell: Vector2i in _wave_path_cells:
+		var ppos: Vector2 = grid_to_local_pos(pcell)
+		draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), Color(0.95, 0.36, 0.14, 0.14), true)
+		draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), Color(1.0, 0.48, 0.20, 0.38), false, 1.0)
+		_draw_wave_chevron(grid_to_local_center(pcell), _wave_direction, Color(1.0, 0.62, 0.25, 0.58))
+
+	for tcell: Vector2i in _wave_trail_cells:
+		var tpos: Vector2 = grid_to_local_pos(tcell)
+		draw_rect(Rect2(tpos.x + 3.0, tpos.y + 3.0, 26.0, 26.0), Color(0.95, 0.32, 0.12, 0.22), true)
+
+	var wave_pulse: float = 0.72 + 0.28 * sin(_anim_time * 18.0)
+	for ncell: Vector2i in _wave_next_cells:
+		var npos: Vector2 = grid_to_local_pos(ncell)
+		draw_rect(Rect2(npos.x + 1.0, npos.y + 1.0, 30.0, 30.0), Color(0.96, 0.22, 0.16, 0.36 * wave_pulse), true)
+		draw_rect(Rect2(npos.x + 1.0, npos.y + 1.0, 30.0, 30.0), Color(1.0, 0.58, 0.22, 0.92 * wave_pulse), false, 2.0)
+		_draw_wave_chevron(grid_to_local_center(ncell), _wave_direction, Color(1.0, 0.88, 0.45, 0.95))
+
+	for bcell: Vector2i in _wave_burning_cells:
+		var bpos: Vector2 = grid_to_local_pos(bcell)
+		draw_rect(Rect2(bpos.x + 1.0, bpos.y + 1.0, 30.0, 30.0), Color(0.98, 0.22, 0.16, 0.88), true)
+		draw_rect(Rect2(bpos.x + 4.0, bpos.y + 4.0, 24.0, 24.0), Color(1.0, 0.56, 0.18, 0.92), true)
+		draw_rect(Rect2(bpos.x + 9.0, bpos.y + 9.0, 14.0, 14.0), Color(1.0, 0.94, 0.68, 0.95), true)
+
 	# 6. Тактические маркеры доступных ходов (пиксельные уголки в духе Into the Breach)
 	if not _is_game_over:
 		var pulse_px: float = 0.0 if sin(_anim_time * 5.0) < 0.0 else 1.0
 		for move_cell: Vector2i in _valid_moves:
 			var mpos: Vector2 = grid_to_local_pos(move_cell)
 			var has_matching_coin: bool = _has_matching_coin_at(move_cell)
-			var is_warning: bool = _warning_cells.has(move_cell)
+			var is_danger: bool = _warning_cells.has(move_cell) or _wave_next_cells.has(move_cell) or _wave_burning_cells.has(move_cell)
 
 			if has_matching_coin:
-				if not is_warning:
+				if not is_danger:
 					draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), COLOR_COIN_TARGET_FILL, true)
 				_draw_corner_brackets(mpos, 2.0 + pulse_px, 6.0, COLOR_COIN_TARGET_BRACKET)
 			else:
-				if not is_warning:
+				if not is_danger:
 					draw_rect(Rect2(mpos.x + 3.0, mpos.y + 3.0, 26.0, 26.0), COLOR_MOVE_FILL, true)
-				var col: Color = COLOR_MOVE_DANGER if is_warning else COLOR_MOVE_BRACKET
+				var col: Color = COLOR_MOVE_DANGER if is_danger else COLOR_MOVE_BRACKET
 				_draw_corner_brackets(mpos, 4.0, 4.0, col)
 				var c: Vector2 = grid_to_local_center(move_cell)
 				draw_rect(Rect2(c.x - 2.0, c.y - 2.0, 4.0, 4.0), col, true)
@@ -634,3 +690,26 @@ func _draw_corner_brazier(center: Vector2, seed_offset: float) -> void:
 	var fy: float = -1.0 if flick > 0.2 else 0.0
 	draw_rect(Rect2(center.x - 2.0, center.y - 2.0 + fy, 4.0, 4.0), Color(0.96, 0.38, 0.14, 1.0), true)
 	draw_rect(Rect2(center.x - 1.0, center.y - 1.0 + fy, 2.0, 2.0), Color(1.0, 0.90, 0.42, 1.0), true)
+
+
+func _draw_wave_chevron(center: Vector2, dir: Vector2i, col: Color) -> void:
+	if dir == Vector2i(1, 0):
+		draw_rect(Rect2(center.x - 2.0, center.y - 4.0, 2.0, 2.0), col, true)
+		draw_rect(Rect2(center.x, center.y - 2.0, 2.0, 4.0), col, true)
+		draw_rect(Rect2(center.x - 2.0, center.y + 2.0, 2.0, 2.0), col, true)
+	elif dir == Vector2i(-1, 0):
+		draw_rect(Rect2(center.x, center.y - 4.0, 2.0, 2.0), col, true)
+		draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 2.0, 4.0), col, true)
+		draw_rect(Rect2(center.x, center.y + 2.0, 2.0, 2.0), col, true)
+	elif dir == Vector2i(0, 1):
+		draw_rect(Rect2(center.x - 4.0, center.y - 2.0, 2.0, 2.0), col, true)
+		draw_rect(Rect2(center.x - 2.0, center.y, 4.0, 2.0), col, true)
+		draw_rect(Rect2(center.x + 2.0, center.y - 2.0, 2.0, 2.0), col, true)
+	elif dir == Vector2i(0, -1):
+		draw_rect(Rect2(center.x - 4.0, center.y, 2.0, 2.0), col, true)
+		draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 4.0, 2.0), col, true)
+		draw_rect(Rect2(center.x + 2.0, center.y, 2.0, 2.0), col, true)
+	else:
+		# Для диагональной и кольцевой волны — аккуратный ромб
+		draw_rect(Rect2(center.x - 1.0, center.y - 3.0, 2.0, 6.0), col, true)
+		draw_rect(Rect2(center.x - 3.0, center.y - 1.0, 6.0, 2.0), col, true)

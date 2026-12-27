@@ -30,6 +30,7 @@ func _ready() -> void:
 	_streams["shift_knight"] = _gen_notes(PackedFloat32Array([380.0, 570.0]), 0.045, "square", 0.24)
 	_streams["coin"] = _gen_notes(PackedFloat32Array([659.25, 987.77]), 0.065, "square", 0.30)
 	_streams["strike"] = _gen_strike(0.18, 0.34)
+	_streams["wave_tick"] = _gen_strike(0.085, 0.22)
 	_streams["expand"] = _gen_notes(PackedFloat32Array([392.0, 493.88, 587.33, 783.99]), 0.075, "square", 0.30)
 	_streams["game_over"] = _gen_notes(PackedFloat32Array([329.63, 277.18, 220.0, 146.83]), 0.105, "square", 0.30)
 	_streams["ui"] = _gen_sweep(520.0, 410.0, 0.035, "square", 0.18)
@@ -91,6 +92,11 @@ func play_coin(combo: int = 1) -> void:
 
 func play_strike() -> void:
 	_play("strike")
+
+
+func play_wave_tick(step_index: int = 0) -> void:
+	var pitch: float = 0.92 + float(clampi(step_index, 0, 10)) * 0.035
+	_play("wave_tick", pitch)
 
 
 func play_expand() -> void:
