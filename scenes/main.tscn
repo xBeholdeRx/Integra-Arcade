@@ -356,28 +356,59 @@ theme_override_font_sizes/font_size = 8
 text = "Лучший рекорд: 0"
 horizontal_alignment = 1
 
-[node name="MenuPlayButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
+[node name="PlayRow" type="HBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-focus_mode = 0
-theme_override_font_sizes/font_size = 9
-text = "Играть"
+theme_override_constants/separation = 10
 
-[node name="MenuHowToButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
+[node name="MenuPlayButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow"]
 layout_mode = 2
+size_flags_horizontal = 3
 focus_mode = 0
 theme_override_font_sizes/font_size = 9
+text = "Классика"
+
+[node name="MenuBlitzButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_colors/font_color = Color(1, 0.52, 0.35, 1)
+theme_override_font_sizes/font_size = 9
+text = "Блиц (Макс!)"
+
+[node name="InfoButtonsRow" type="HBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="MenuRecordsButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 8
+text = "Рекорды (ТОП-5)"
+
+[node name="MenuHowToButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 8
 text = "Как играть"
 
-[node name="MenuSettingsButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
+[node name="SysButtonsRow" type="HBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="MenuSettingsButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 9
+theme_override_font_sizes/font_size = 8
 text = "Настройки"
 
-[node name="MenuQuitButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
+[node name="MenuQuitButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow"]
 layout_mode = 2
+size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 9
+theme_override_font_sizes/font_size = 8
 text = "Выход"
 
 [node name="MenuControlsLabel" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
@@ -386,6 +417,62 @@ theme_override_colors/font_color = Color(0.65, 0.62, 0.76, 1)
 theme_override_font_sizes/font_size = 7
 text = "Фигуры: 1/2/3 | Рестарт: R | Пауза: Esc"
 horizontal_alignment = 1
+
+[node name="LeaderboardOverlay" type="Control" parent="."]
+visible = false
+layout_mode = 3
+anchors_preset = 0
+offset_right = 640.0
+offset_bottom = 360.0
+
+[node name="Backdrop" type="ColorRect" parent="LeaderboardOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.035, 0.028, 0.055, 0.84)
+
+[node name="Center" type="CenterContainer" parent="LeaderboardOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="LeaderboardOverlay/Center"]
+custom_minimum_size = Vector2(520, 0)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="LeaderboardOverlay/Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 16
+
+[node name="VBox" type="VBoxContainer" parent="LeaderboardOverlay/Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="LeaderboardTitle" type="Label" parent="LeaderboardOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
+theme_override_font_sizes/font_size = 12
+text = "ТОП-5 РЕКОРДОВ"
+horizontal_alignment = 1
+
+[node name="EntriesBox" type="VBoxContainer" parent="LeaderboardOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LeaderboardBackButton" type="Button" parent="LeaderboardOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 8
+text = "Назад (Esc)"
 
 [node name="HowToPlayOverlay" type="Control" parent="."]
 visible = false
@@ -527,7 +614,7 @@ autowrap_mode = 3
 [node name="Rule4" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 8
-text = "4. На 250 / 750 / 1500 очках арена расширяется (8x8 → 9x9 → 10x10) и перестраивает стены!"
+text = "4. На 250 / 750 / 1500 арена растёт! Лови артефакты (Щит, Часы, Корона Ферзя) или рискни в режиме БЛИЦ!"
 autowrap_mode = 3
 
 [node name="HowToBackButton" type="Button" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]

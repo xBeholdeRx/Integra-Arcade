@@ -1,10 +1,11 @@
 extends Node2D
 
 ## Главный контроллер игры (дирижёр).
-## Управляет состояниями (Меню / Как играть / Игра / Пауза / Настройки / Game Over),
-## ареной (7x7 -> 10x10), монетами, комбо (<=3 ходов), лимитом 5 ходов, музыкой и SFX.
+## Режимы «Классика» и «Блиц» (макс. скорость атак с 0), артефакты (Щит, Песочные часы, Корона Ферзя),
+## расширение арены (7x7 -> 10x10), комбо (<=3 ходов), лимит 5 ходов, волны и ТОП-5 рекордов.
 
-const START_CELL: Vector2i = Vector2i(3, 3)
+const START_CELL_CLASSIC: Vector2i = Vector2i(3, 3)
+const START_CELL_BLITZ: Vector2i = Vector2i(3, 4)
 const TARGET_COIN_COUNT: int = 2
 const POINTS_BASE: int = 10
 const POINTS_COMBO_2X: int = 15
@@ -15,6 +16,12 @@ const MAX_MOVES_WITHOUT_COIN: int = 5
 const GUARANTEED_COIN_REACH_MOVES: int = 4
 const HAZARD_COOLDOWN_DURATION: float = 0.45
 const EXPANSION_BREATHER_DURATION: float = 1.2
+
+const FIRST_ARTIFACT_COIN: int = 6
+const ARTIFACT_EVERY_COINS: int = 8
+const ARTIFACT_TTL_MOVES: int = 6
+const SLOW_MO_MULTIPLIER: float = 1.45
+const QUEEN_DURATION_MOVES: int = 2
 
 enum AppState {
 	MAIN_MENU,
@@ -46,6 +53,7 @@ enum HazardPhase {
 @onready var knight_button: Button = $HUD/Panel/Margin/VBox/FormButtons/KnightButton
 @onready var restart_button: Button = $HUD/Panel/Margin/VBox/ActionRow/RestartButton
 @onready var pause_hud_button: Button = $HUD/Panel/Margin/VBox/ActionRow/PauseButton
+@onready var hint_label: Label = $HUD/Panel/Margin/VBox/HintLabel
 
 @onready var game_over_overlay: Control = $GameOverOverlay
 @onready var game_over_reason_label: Label = $GameOverOverlay/Center/VBox/GameOverReasonLabel
@@ -58,10 +66,16 @@ enum HazardPhase {
 @onready var main_menu_overlay: Control = $MainMenuOverlay
 @onready var menu_best_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuBestLabel
 @onready var menu_controls_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuControlsLabel
-@onready var menu_play_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuPlayButton
-@onready var menu_how_to_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuHowToButton
-@onready var menu_settings_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuSettingsButton
-@onready var menu_quit_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuQuitButton
+@onready var menu_play_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuPlayButton
+@onready var menu_blitz_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuBlitzButton
+@onready var menu_records_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuRecordsButton
+@onready var menu_how_to_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuHowToButton
+@onready var menu_settings_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow/MenuSettingsButton
+@onready var menu_quit_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow/MenuQuitButton
+
+@onready var leaderboard_overlay: Control = $LeaderboardOverlay
+@onready var leaderboard_list_box: VBoxContainer = $LeaderboardOverlay/Center/Panel/Margin/VBox/EntriesBox
+@onready var leaderboard_back_button: Button = $LeaderboardOverlay/Center/Panel/Margin/VBox/LeaderboardBackButton
 
 @onready var how_to_overlay: Control = $HowToPlayOverlay
 @onready var how_to_back_button: Button = $HowToPlayOverlay/Center/Panel/Margin/VBox/HowToBackButton
@@ -93,11 +107,13 @@ var _sfx: SfxPlayer
 var _app_state: AppState = AppState.MAIN_MENU
 var _settings_open: bool = false
 var _how_to_open: bool = false
+var _records_open: bool = false
 var _rebinding_action: String = ""
 
+var _is_blitz: bool = false
 var _arena_stage: int = 0
 var _board_size: int = ChessRules.DEFAULT_BOARD_SIZE
-var _player_cell: Vector2i = START_CELL
+var _player_cell: Vector2i = START_CELL_CLASSIC
 var _current_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _valid_moves: Array[Vector2i] = []
 var _wall_cells: Array[Vector2i] = []
@@ -111,6 +127,15 @@ var _moves_left_for_coin: int = MAX_MOVES_WITHOUT_COIN
 var _combo: int = 0
 var _max_combo: int = 0
 var _coins_collected: int = 0
+
+# Артефакты и активные баффы
+var _artifact: ArtifactData
+var _next_artifact_coin: int = FIRST_ARTIFACT_COIN
+var _has_shield: bool = false
+var _slow_waves_left: int = 0
+var _current_wave_slowed: bool = false
+var _queen_moves_left: int = 0
+var _saved_piece_before_queen: ChessRules.PieceType = ChessRules.PieceType.ROOK
 
 var _hazard_phase: HazardPhase = HazardPhase.WAITING_FIRST_MOVE
 var _hazard_timer: float = 0.0
@@ -136,7 +161,7 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		menu_quit_button.visible = false
 
-	_prepare_board_for_new_run()
+	_prepare_board_for_new_run(false)
 	_enter_main_menu()
 
 
@@ -145,20 +170,23 @@ func _connect_signals() -> void:
 	rook_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.ROOK))
 	bishop_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.BISHOP))
 	knight_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.KNIGHT))
-	restart_button.pressed.connect(_start_new_run)
+	restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz))
 	pause_hud_button.pressed.connect(_toggle_pause)
 
-	play_again_button.pressed.connect(_start_new_run)
+	play_again_button.pressed.connect(func() -> void: _start_new_run(_is_blitz))
 	game_over_menu_button.pressed.connect(_enter_main_menu)
 
-	menu_play_button.pressed.connect(_start_new_run)
+	menu_play_button.pressed.connect(func() -> void: _start_new_run(false))
+	menu_blitz_button.pressed.connect(func() -> void: _start_new_run(true))
+	menu_records_button.pressed.connect(_open_records)
 	menu_how_to_button.pressed.connect(_open_how_to)
 	menu_settings_button.pressed.connect(_open_settings)
 	menu_quit_button.pressed.connect(func() -> void: get_tree().quit())
+	leaderboard_back_button.pressed.connect(_close_records)
 	how_to_back_button.pressed.connect(_close_how_to)
 
 	pause_resume_button.pressed.connect(_resume_game)
-	pause_restart_button.pressed.connect(_start_new_run)
+	pause_restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz))
 	pause_settings_button.pressed.connect(_open_settings)
 	pause_menu_button.pressed.connect(_enter_main_menu)
 
@@ -176,8 +204,12 @@ func _connect_signals() -> void:
 	settings_back_button.pressed.connect(_close_settings)
 
 
+func _is_modal_open() -> bool:
+	return _settings_open or _how_to_open or _records_open
+
+
 func _process(delta: float) -> void:
-	if _app_state != AppState.PLAYING or _settings_open or _how_to_open:
+	if _app_state != AppState.PLAYING or _is_modal_open():
 		return
 
 	match _hazard_phase:
@@ -239,17 +271,19 @@ func _input(event: InputEvent) -> void:
 			_close_settings()
 		elif _how_to_open:
 			_close_how_to()
+		elif _records_open:
+			_close_records()
 		elif _app_state == AppState.PLAYING or _app_state == AppState.PAUSED:
 			_toggle_pause()
 		return
 
-	if _settings_open or _how_to_open:
+	if _is_modal_open():
 		return
 
 	if _app_state == AppState.GAME_OVER:
 		if key_event.keycode == _settings.key_restart:
 			get_viewport().set_input_as_handled()
-			_start_new_run()
+			_start_new_run(_is_blitz)
 		return
 
 	if _app_state != AppState.PLAYING:
@@ -262,7 +296,7 @@ func _input(event: InputEvent) -> void:
 	elif key_event.keycode == _settings.key_knight:
 		_switch_piece(ChessRules.PieceType.KNIGHT)
 	elif key_event.keycode == _settings.key_restart:
-		_start_new_run()
+		_start_new_run(_is_blitz)
 
 
 func _style_form_buttons() -> void:
@@ -282,6 +316,7 @@ func _enter_main_menu() -> void:
 	_app_state = AppState.MAIN_MENU
 	_settings_open = false
 	_how_to_open = false
+	_records_open = false
 	_rebinding_action = ""
 	_sfx.set_music_ducked(true)
 	_update_overlays()
@@ -289,22 +324,24 @@ func _enter_main_menu() -> void:
 	_refresh_state(false)
 
 
-func _start_new_run() -> void:
+func _start_new_run(blitz: bool) -> void:
 	_sfx.play_ui_click()
 	_settings_open = false
 	_how_to_open = false
+	_records_open = false
 	_rebinding_action = ""
 	_app_state = AppState.PLAYING
 	_sfx.set_music_ducked(false)
-	_prepare_board_for_new_run()
+	_prepare_board_for_new_run(blitz)
 	_update_overlays()
 	_refresh_state(false)
 
 
-func _prepare_board_for_new_run() -> void:
-	_arena_stage = 0
+func _prepare_board_for_new_run(blitz: bool) -> void:
+	_is_blitz = blitz
+	_arena_stage = 1 if _is_blitz else 0
 	_board_size = ArenaPatterns.get_board_size(_arena_stage)
-	_player_cell = START_CELL
+	_player_cell = START_CELL_BLITZ if _is_blitz else START_CELL_CLASSIC
 	_current_piece = ChessRules.PieceType.ROOK
 	_score = 0
 	_is_new_record = false
@@ -314,9 +351,18 @@ func _prepare_board_for_new_run() -> void:
 	_combo = 0
 	_max_combo = 0
 	_coins_collected = 0
+
+	_artifact = null
+	_next_artifact_coin = FIRST_ARTIFACT_COIN
+	_has_shield = false
+	_slow_waves_left = 0
+	_current_wave_slowed = false
+	_queen_moves_left = 0
+	_saved_piece_before_queen = ChessRules.PieceType.ROOK
+
 	_hazard_phase = HazardPhase.WAITING_FIRST_MOVE
 	_hazard_timer = 0.0
-	_current_warning_duration = HazardDirector.BASE_WARNING_DURATION
+	_current_warning_duration = HazardDirector.get_warning_duration(0, _is_blitz)
 	_active_wave = null
 	_wave_step_index = -1
 	_wave_burning_cells.clear()
@@ -331,6 +377,9 @@ func _prepare_board_for_new_run() -> void:
 	_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
 	for _i: int in range(TARGET_COIN_COUNT):
 		_spawn_coin()
+
+	if _is_blitz:
+		board_view.show_arena_banner("РЕЖИМ БЛИЦ!", "Макс. скорость атак!")
 
 
 func _toggle_pause() -> void:
@@ -350,10 +399,69 @@ func _resume_game() -> void:
 	_app_state = AppState.PLAYING
 	_settings_open = false
 	_how_to_open = false
+	_records_open = false
 	_rebinding_action = ""
 	_sfx.set_music_ducked(false)
 	_update_overlays()
 	_refresh_state(false)
+
+
+func _open_records() -> void:
+	_sfx.play_ui_click()
+	_records_open = true
+	_populate_leaderboard_ui()
+	_update_overlays()
+
+
+func _close_records() -> void:
+	_sfx.play_ui_click()
+	_records_open = false
+	_update_overlays()
+
+
+func _populate_leaderboard_ui() -> void:
+	for child: Node in leaderboard_list_box.get_children():
+		child.queue_free()
+
+	if _settings.leaderboard.is_empty():
+		var empty_lbl: Label = Label.new()
+		empty_lbl.text = "Пока нет завершённых забегов."
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_lbl.add_theme_font_size_override("font_size", 8)
+		empty_lbl.add_theme_color_override("font_color", Color(0.68, 0.65, 0.78, 1.0))
+		leaderboard_list_box.add_child(empty_lbl)
+		return
+
+	var rank_colors: Array[Color] = [
+		Color(1.0, 0.84, 0.28, 1.0),
+		Color(0.84, 0.86, 0.94, 1.0),
+		Color(0.88, 0.60, 0.36, 1.0),
+		Color(0.75, 0.73, 0.85, 1.0),
+		Color(0.66, 0.64, 0.76, 1.0),
+	]
+
+	for i: int in range(_settings.leaderboard.size()):
+		var entry: Dictionary = _settings.leaderboard[i]
+		var score_val: int = int(entry.get("score", 0))
+		var mode_str: String = String(entry.get("mode", "Классика"))
+		var max_c: int = int(entry.get("max_combo", 1))
+		var b_size: int = int(entry.get("board_size", 7))
+		var coins_val: int = int(entry.get("coins", 0))
+
+		var row: Label = Label.new()
+		row.text = "#%d  %4d очк. | %-8s | x%d | %dx%d | %dм." % [
+			i + 1,
+			score_val,
+			mode_str,
+			max_c,
+			b_size,
+			b_size,
+			coins_val,
+		]
+		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_theme_font_size_override("font_size", 8)
+		row.add_theme_color_override("font_color", rank_colors[mini(i, rank_colors.size() - 1)])
+		leaderboard_list_box.add_child(row)
 
 
 func _open_how_to() -> void:
@@ -388,10 +496,11 @@ func _close_settings() -> void:
 
 
 func _update_overlays() -> void:
-	var modal_open: bool = _settings_open or _how_to_open
+	var modal_open: bool = _is_modal_open()
 	main_menu_overlay.visible = (_app_state == AppState.MAIN_MENU) and not modal_open
 	pause_overlay.visible = (_app_state == AppState.PAUSED) and not modal_open
 	game_over_overlay.visible = (_app_state == AppState.GAME_OVER) and not modal_open
+	leaderboard_overlay.visible = _records_open
 	how_to_overlay.visible = _how_to_open
 	settings_overlay.visible = _settings_open
 
@@ -478,7 +587,10 @@ func _on_reset_settings_pressed() -> void:
 
 
 func _switch_piece(new_piece: ChessRules.PieceType) -> void:
-	if _app_state != AppState.PLAYING or _settings_open or _how_to_open:
+	if _app_state != AppState.PLAYING or _is_modal_open():
+		return
+	# Во время действия Короны Ферзя форма закреплена за Ферзём
+	if _queen_moves_left > 0:
 		return
 	if _current_piece == new_piece:
 		return
@@ -491,28 +603,43 @@ func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 
 
 func _on_board_cell_clicked(target_cell: Vector2i) -> void:
-	if _app_state != AppState.PLAYING or _settings_open or _how_to_open:
+	if _app_state != AppState.PLAYING or _is_modal_open():
 		return
 	if not _valid_moves.has(target_cell):
 		return
+
+	var was_queen_before_move: bool = _queen_moves_left > 0
 
 	_player_cell = target_cell
 	_moves_count += 1
 	_moves_since_last_coin += 1
 
-	# Если игрок сам шагнул прямо в горящий фронт идущей волны — поражение
+	# Если игрок сам шагнул прямо в горящий фронт идущей волны
 	if _hazard_phase == HazardPhase.WAVE_ROLLING and _wave_burning_cells.has(_player_cell):
-		_trigger_game_over(_wave_burning_cells, "Шагнул в огненную волну!")
-		return
+		if _try_consume_shield():
+			_clear_active_wave()
+			_hazard_phase = HazardPhase.COOLDOWN
+			_hazard_timer = 0.65
+		else:
+			_trigger_game_over(_wave_burning_cells, "Шагнул в огненную волну!")
+			return
+
+	# Проверяем подбор артефакта на клетке (подбирается любой фигурой)
+	var picked_artifact: bool = _try_collect_artifact_at_player()
+	if not picked_artifact and _artifact != null:
+		_artifact.moves_left -= 1
+		if _artifact.moves_left <= 0:
+			_artifact = null
 
 	var expanded: bool = false
 	if _try_collect_coin_at_player():
 		_moves_since_last_coin = 0
 		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
 		expanded = _check_arena_expansion()
+		_maybe_spawn_artifact()
 	else:
-		_sfx.play_move()
-		# С 4-го хода без монеты комбо сбрасывается
+		if not picked_artifact:
+			_sfx.play_move()
 		if _moves_since_last_coin > COMBO_MAX_MOVES:
 			_combo = 0
 		_moves_left_for_coin -= 1
@@ -521,6 +648,14 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 			_clear_active_wave()
 			_trigger_game_over([], "Не взял монету за 5 ходов!")
 			return
+
+	# Отсчитываем ходы Короны Ферзя (только если форма уже была активна до этого хода)
+	if was_queen_before_move and _queen_moves_left > 0:
+		_queen_moves_left -= 1
+		if _queen_moves_left <= 0:
+			_current_piece = _saved_piece_before_queen
+			board_view.trigger_transform_bounce()
+			board_view.spawn_sparks(_player_cell, ChessRules.get_piece_color(_current_piece), 8)
 
 	if expanded:
 		_refresh_state(false)
@@ -531,6 +666,76 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		return
 
 	_refresh_state(true)
+
+
+func _try_consume_shield() -> bool:
+	if not _has_shield:
+		return false
+
+	_has_shield = false
+	_sfx.play_shield_break()
+	if _settings.screen_shake:
+		board_view.trigger_shake(6.0, 0.22)
+	board_view.spawn_sparks(_player_cell, Color(0.32, 0.86, 1.0, 1.0), 20)
+	board_view.spawn_score_popup(_player_cell, "ЩИТ!", Color(0.45, 0.90, 1.0, 1.0))
+	return true
+
+
+func _try_collect_artifact_at_player() -> bool:
+	if _artifact == null or _artifact.cell != _player_cell:
+		return false
+
+	var collected_type: ArtifactData.ArtifactType = _artifact.artifact_type
+	var col: Color = ArtifactData.get_artifact_color(collected_type)
+	_artifact = null
+	_sfx.play_powerup()
+	board_view.spawn_sparks(_player_cell, col, 18)
+
+	match collected_type:
+		ArtifactData.ArtifactType.SHIELD:
+			_has_shield = true
+			board_view.spawn_score_popup(_player_cell, "ЩИТ!", col)
+		ArtifactData.ArtifactType.HOURGLASS:
+			_slow_waves_left = 2
+			board_view.spawn_score_popup(_player_cell, "ЗАМЕДЛ!", col)
+		ArtifactData.ArtifactType.QUEEN_CROWN:
+			if _current_piece != ChessRules.PieceType.QUEEN:
+				_saved_piece_before_queen = _current_piece
+			_current_piece = ChessRules.PieceType.QUEEN
+			_queen_moves_left = QUEEN_DURATION_MOVES
+			board_view.trigger_transform_bounce()
+			board_view.spawn_score_popup(_player_cell, "ФЕРЗЬ!", col)
+
+	return true
+
+
+func _maybe_spawn_artifact() -> void:
+	if _artifact != null or _coins_collected < _next_artifact_coin:
+		return
+
+	var free_cells: Array[Vector2i] = []
+	for y: int in range(_board_size):
+		for x: int in range(_board_size):
+			var cell: Vector2i = Vector2i(x, y)
+			if cell == _player_cell or _wall_cells.has(cell) or _find_coin_index(cell) != -1:
+				continue
+			free_cells.append(cell)
+
+	if free_cells.is_empty():
+		return
+
+	var pool: Array[ArtifactData.ArtifactType] = []
+	for t: ArtifactData.ArtifactType in ArtifactData.ALL_TYPES:
+		if t == ArtifactData.ArtifactType.SHIELD and _has_shield:
+			continue
+		pool.append(t)
+	if pool.is_empty():
+		pool.append(ArtifactData.ArtifactType.QUEEN_CROWN)
+
+	var chosen_cell: Vector2i = free_cells[_rng.randi_range(0, free_cells.size() - 1)]
+	var chosen_type: ArtifactData.ArtifactType = pool[_rng.randi_range(0, pool.size() - 1)]
+	_artifact = ArtifactData.new(chosen_cell, chosen_type, ARTIFACT_TTL_MOVES)
+	_next_artifact_coin += ARTIFACT_EVERY_COINS
 
 
 func _get_points_for_combo(combo_value: int) -> int:
@@ -549,13 +754,13 @@ func _try_collect_coin_at_player() -> bool:
 		return false
 
 	var coin: CoinData = _coins[coin_index]
-	if coin.target_piece != _current_piece:
+	var is_queen: bool = (_current_piece == ChessRules.PieceType.QUEEN)
+	if not is_queen and coin.target_piece != _current_piece:
 		return false
 
 	_coins.remove_at(coin_index)
 	_coins_collected += 1
 
-	# Комбо засчитывается, если монета взята за 1..3 хода; на 4-м и 5-м — сбрасывается
 	if _moves_since_last_coin <= COMBO_MAX_MOVES:
 		_combo += 1
 	else:
@@ -565,7 +770,7 @@ func _try_collect_coin_at_player() -> bool:
 	_score += gained
 	_max_combo = maxi(_max_combo, maxi(_combo, 1))
 
-	var coin_color: Color = ChessRules.get_piece_color(coin.target_piece)
+	var coin_color: Color = Color(1.0, 0.84, 0.28, 1.0) if is_queen else ChessRules.get_piece_color(coin.target_piece)
 	var popup_text: String = "+%d x%d" % [gained, _combo] if _combo >= 2 else "+%d" % gained
 	_sfx.play_coin(maxi(_combo, 1))
 	board_view.spawn_sparks(_player_cell, coin_color, 14 if _combo < 2 else 18)
@@ -584,6 +789,9 @@ func _check_arena_expansion() -> bool:
 	_arena_stage = target_stage
 	_board_size = ArenaPatterns.get_board_size(_arena_stage)
 	_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
+
+	if _artifact != null and _wall_cells.has(_artifact.cell):
+		_artifact = null
 
 	var dist_from_player: Dictionary = ChessRules.build_distance_map(
 		{_player_cell: 0},
@@ -637,11 +845,21 @@ func _clear_active_wave() -> void:
 	_active_wave = null
 	_wave_step_index = -1
 	_wave_burning_cells.clear()
+	_current_wave_slowed = false
 	board_view.clear_wave_visuals()
 
 
+func _consume_slow_multiplier() -> float:
+	if _slow_waves_left > 0:
+		_slow_waves_left -= 1
+		_current_wave_slowed = true
+		return SLOW_MO_MULTIPLIER
+	_current_wave_slowed = false
+	return 1.0
+
+
 func _spawn_next_hazard() -> void:
-	if HazardDirector.should_spawn_wave_attack(_rng, _score):
+	if HazardDirector.should_spawn_wave_attack(_rng, _score, _is_blitz):
 		_spawn_rolling_wave()
 	else:
 		_spawn_warning_wave()
@@ -654,11 +872,16 @@ func _spawn_rolling_wave() -> void:
 		_player_cell,
 		_wall_cells,
 		_score,
-		_board_size
+		_board_size,
+		_is_blitz
 	)
 	if _active_wave.is_empty():
 		_spawn_warning_wave()
 		return
+
+	var slow_mult: float = _consume_slow_multiplier()
+	_active_wave.telegraph_duration *= slow_mult
+	_active_wave.step_interval *= slow_mult
 
 	_wave_step_index = -1
 	_wave_burning_cells.clear()
@@ -698,6 +921,12 @@ func _advance_rolling_wave() -> void:
 	board_view.set_wave_visuals(upcoming, next_step, burning, trail, _active_wave.direction)
 
 	if burning.has(_player_cell):
+		if _try_consume_shield():
+			_clear_active_wave()
+			_hazard_phase = HazardPhase.COOLDOWN
+			_hazard_timer = 0.65
+			_refresh_state(false)
+			return
 		_trigger_game_over(burning, "Накрыло волновой атакой!")
 		return
 
@@ -721,9 +950,11 @@ func _spawn_warning_wave() -> void:
 		_coins,
 		moves_budget,
 		_score,
-		_board_size
+		_board_size,
+		_is_blitz
 	)
-	_current_warning_duration = HazardDirector.get_warning_duration(_score)
+	var slow_mult: float = _consume_slow_multiplier()
+	_current_warning_duration = HazardDirector.get_warning_duration(_score, _is_blitz) * slow_mult
 	_hazard_phase = HazardPhase.WARNING
 	_hazard_timer = _current_warning_duration
 	_refresh_state(true)
@@ -732,8 +963,15 @@ func _spawn_warning_wave() -> void:
 func _resolve_hazard_strike() -> void:
 	var strike_cells: Array[Vector2i] = _warning_cells.duplicate()
 	_warning_cells.clear()
+	_current_wave_slowed = false
 
 	if strike_cells.has(_player_cell):
+		if _try_consume_shield():
+			board_view.flash_strike(strike_cells, false)
+			_hazard_phase = HazardPhase.COOLDOWN
+			_hazard_timer = 0.65
+			_refresh_state(false)
+			return
 		_trigger_game_over(strike_cells, "Попал под красный удар!")
 		return
 
@@ -749,6 +987,7 @@ func _resolve_hazard_strike() -> void:
 func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 	_app_state = AppState.GAME_OVER
 	_check_and_save_best_score()
+	_settings.record_run(_score, _is_blitz, _max_combo, _board_size, _coins_collected)
 	_sfx.play_game_over()
 	_sfx.set_music_ducked(true)
 	if _settings.screen_shake:
@@ -758,10 +997,12 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 		board_view.flash_strike(lethal_cells, true)
 	_refresh_state(false)
 
+	var mode_tag: String = "Блиц" if _is_blitz else "Классика"
 	game_over_reason_label.text = reason
 	game_over_score_label.text = "Счёт: %d | Рекорд: %d" % [_score, _settings.best_score]
 	var max_combo_text: String = "x%d" % _max_combo if _max_combo >= 2 else "x1"
-	game_over_stats_label.text = "Монет: %d | Макс.комбо: %s\nАрена: %dx%d | Ходов: %d" % [
+	game_over_stats_label.text = "%s | Монет: %d | Комбо: %s\nАрена: %dx%d | Ходов: %d" % [
+		mode_tag,
 		_coins_collected,
 		max_combo_text,
 		_board_size,
@@ -803,6 +1044,8 @@ func _get_spawnable_cells_for_piece(piece: ChessRules.PieceType) -> Array[Vector
 		for x: int in range(_board_size):
 			var cell: Vector2i = Vector2i(x, y)
 			if cell == _player_cell or _wall_cells.has(cell) or _find_coin_index(cell) != -1:
+				continue
+			if _artifact != null and _artifact.cell == cell:
 				continue
 			if not ChessRules.can_collect_within_moves(
 				dist_from_player,
@@ -846,7 +1089,8 @@ func _get_warning_progress() -> float:
 
 func _refresh_state(animate_move: bool) -> void:
 	_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _wall_cells, _board_size)
-	var board_locked: bool = (_app_state != AppState.PLAYING) or _settings_open or _how_to_open
+	var board_locked: bool = (_app_state != AppState.PLAYING) or _is_modal_open()
+	board_view.set_artifact_and_buffs(_artifact, _has_shield, _current_wave_slowed or _slow_waves_left > 0)
 	board_view.set_board_state(
 		_board_size,
 		_player_cell,
@@ -864,10 +1108,11 @@ func _refresh_state(animate_move: bool) -> void:
 
 func _update_hud() -> void:
 	var next_goal: int = ArenaPatterns.get_next_threshold(_arena_stage)
+	var mode_prefix: String = "БЛИЦ" if _is_blitz else "INTEGRA"
 	if next_goal > 0:
-		title_label.text = "INTEGRA %dx%d →%d" % [_board_size, _board_size, next_goal]
+		title_label.text = "%s %dx%d →%d" % [mode_prefix, _board_size, _board_size, next_goal]
 	else:
-		title_label.text = "INTEGRA %dx%d MAX" % [_board_size, _board_size]
+		title_label.text = "%s %dx%d MAX" % [mode_prefix, _board_size, _board_size]
 
 	score_label.text = "Очки: %d" % _score
 	best_label.text = "Рекорд: %d" % _settings.best_score
@@ -875,7 +1120,10 @@ func _update_hud() -> void:
 	_update_coin_pips()
 	danger_bar.value = _get_warning_progress()
 
-	form_label.text = "Форма: %s" % ChessRules.get_piece_name(_current_piece)
+	if _queen_moves_left > 0:
+		form_label.text = "Ферзь (%d х.)!" % _queen_moves_left
+	else:
+		form_label.text = "Форма: %s" % ChessRules.get_piece_name(_current_piece)
 	form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(_current_piece))
 
 	if _combo >= 4:
@@ -892,16 +1140,35 @@ func _update_hud() -> void:
 		combo_label.add_theme_color_override("font_color", Color(0.68, 0.65, 0.78, 1.0))
 
 	_update_timer_label()
+	_update_buff_hint()
 
 	rook_button.text = "[%s] Ладья (+) прямые" % SettingsManager.get_key_label(_settings.key_rook)
 	bishop_button.text = "[%s] Слон (×) диаг." % SettingsManager.get_key_label(_settings.key_bishop)
 	knight_button.text = "[%s] Конь (Г) прыжок" % SettingsManager.get_key_label(_settings.key_knight)
 	restart_button.text = "[%s] Заново" % SettingsManager.get_key_label(_settings.key_restart)
 
-	var can_act: bool = (_app_state == AppState.PLAYING) and not _settings_open and not _how_to_open
+	var can_act: bool = (_app_state == AppState.PLAYING) and not _is_modal_open() and _queen_moves_left <= 0
 	rook_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.ROOK
 	bishop_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.BISHOP
 	knight_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.KNIGHT
+
+
+func _update_buff_hint() -> void:
+	var tags: Array[String] = []
+	if _has_shield:
+		tags.append("ЩИТ")
+	if _slow_waves_left > 0 or _current_wave_slowed:
+		var total_slow: int = _slow_waves_left + (1 if _current_wave_slowed else 0)
+		tags.append("ЗАМЕДЛ:%d" % total_slow)
+	if _queen_moves_left > 0:
+		tags.append("ФЕРЗЬ:%d" % _queen_moves_left)
+
+	if not tags.is_empty():
+		hint_label.text = "Баффы: " + " | ".join(tags)
+		hint_label.add_theme_color_override("font_color", Color(0.42, 0.90, 0.96, 1.0))
+	else:
+		hint_label.text = "Комбо 1-3х: x2=+15 x3=+20 x4+=+30"
+		hint_label.add_theme_color_override("font_color", Color(0.68, 0.65, 0.78, 1.0))
 
 
 func _update_coin_pips() -> void:

@@ -39,6 +39,7 @@ var _tex_walls: Array[Texture2D] = []
 var _tex_hazard_rune: Texture2D
 var _tex_pieces: Dictionary = {}
 var _tex_coins: Dictionary = {}
+var _tex_artifacts: Dictionary = {}
 var _pixel_font: Font
 
 var _board_size: int = ChessRules.DEFAULT_BOARD_SIZE
@@ -50,6 +51,9 @@ var _player_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _valid_moves: Array[Vector2i] = []
 var _wall_cells: Array[Vector2i] = []
 var _coins: Array[CoinData] = []
+var _artifact: ArtifactData
+var _has_shield: bool = false
+var _slow_active: bool = false
 var _warning_cells: Array[Vector2i] = []
 var _warning_progress: float = 0.0
 var _wave_path_cells: Array[Vector2i] = []
@@ -112,10 +116,15 @@ func _load_assets() -> void:
 	_tex_pieces[ChessRules.PieceType.ROOK] = load("res://assets/sprites/piece_rook.png") as Texture2D
 	_tex_pieces[ChessRules.PieceType.BISHOP] = load("res://assets/sprites/piece_bishop.png") as Texture2D
 	_tex_pieces[ChessRules.PieceType.KNIGHT] = load("res://assets/sprites/piece_knight.png") as Texture2D
+	_tex_pieces[ChessRules.PieceType.QUEEN] = load("res://assets/sprites/piece_queen.png") as Texture2D
 
 	_tex_coins[ChessRules.PieceType.ROOK] = load("res://assets/sprites/coin_rook.png") as Texture2D
 	_tex_coins[ChessRules.PieceType.BISHOP] = load("res://assets/sprites/coin_bishop.png") as Texture2D
 	_tex_coins[ChessRules.PieceType.KNIGHT] = load("res://assets/sprites/coin_knight.png") as Texture2D
+
+	_tex_artifacts[ArtifactData.ArtifactType.SHIELD] = load("res://assets/sprites/artifact_shield.png") as Texture2D
+	_tex_artifacts[ArtifactData.ArtifactType.HOURGLASS] = load("res://assets/sprites/artifact_hourglass.png") as Texture2D
+	_tex_artifacts[ArtifactData.ArtifactType.QUEEN_CROWN] = load("res://assets/sprites/artifact_crown.png") as Texture2D
 
 	if ResourceLoader.exists("res://assets/fonts/PressStart2P-Regular.ttf"):
 		_pixel_font = load("res://assets/fonts/PressStart2P-Regular.ttf") as Font
@@ -243,6 +252,13 @@ func _spawn_dash_afterimages(from_pos: Vector2, to_pos: Vector2, piece: ChessRul
 
 func set_warning_progress(progress: float) -> void:
 	_warning_progress = clampf(progress, 0.0, 1.0)
+	queue_redraw()
+
+
+func set_artifact_and_buffs(artifact: ArtifactData, has_shield: bool, slow_active: bool) -> void:
+	_artifact = artifact
+	_has_shield = has_shield
+	_slow_active = slow_active
 	queue_redraw()
 
 
@@ -391,7 +407,7 @@ func local_to_grid(local_pos: Vector2) -> Vector2i:
 
 func _has_matching_coin_at(cell: Vector2i) -> bool:
 	for coin: CoinData in _coins:
-		if coin.cell == cell and coin.target_piece == _player_piece:
+		if coin.cell == cell and (_player_piece == ChessRules.PieceType.QUEEN or coin.target_piece == _player_piece):
 			return true
 	return false
 
@@ -439,7 +455,8 @@ func _draw() -> void:
 	draw_rect(Rect2(bx - 5.0, by - 4.0, bs + 14.0, bs + 14.0), COLOR_ALTAR_SHADOW, true)
 	draw_rect(Rect2(bx - 7.0, by - 7.0, bs + 14.0, bs + 14.0), COLOR_ALTAR_OUTER, true)
 	draw_rect(Rect2(bx - 6.0, by - 6.0, bs + 12.0, bs + 12.0), COLOR_ALTAR_BEVEL, false, 2.0)
-	draw_rect(Rect2(bx - 4.0, by - 4.0, bs + 8.0, bs + 8.0), COLOR_ALTAR_GOLD, false, 1.0)
+	var trim_col: Color = Color(0.26, 0.88, 0.84, 1.0) if _slow_active else COLOR_ALTAR_GOLD
+	draw_rect(Rect2(bx - 4.0, by - 4.0, bs + 8.0, bs + 8.0), trim_col, false, 1.0)
 	draw_rect(Rect2(bx - 2.0, by - 2.0, bs + 4.0, bs + 4.0), COLOR_ALTAR_INNER, true)
 
 	# 2. Вариативные каменные плиты подземелья (3 светлых + 3 тёмных варианта, 0 штамповки!)
@@ -518,12 +535,14 @@ func _draw() -> void:
 		for move_cell: Vector2i in _valid_moves:
 			var mpos: Vector2 = grid_to_local_pos(move_cell)
 			var has_matching_coin: bool = _has_matching_coin_at(move_cell)
+			var has_artifact: bool = (_artifact != null and _artifact.cell == move_cell)
 			var is_danger: bool = _warning_cells.has(move_cell) or _wave_next_cells.has(move_cell) or _wave_burning_cells.has(move_cell)
 
-			if has_matching_coin:
+			if has_matching_coin or has_artifact:
 				if not is_danger:
 					draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), COLOR_COIN_TARGET_FILL, true)
-				_draw_corner_brackets(mpos, 2.0 + pulse_px, 6.0, COLOR_COIN_TARGET_BRACKET)
+				var target_col: Color = ArtifactData.get_artifact_color(_artifact.artifact_type) if has_artifact else COLOR_COIN_TARGET_BRACKET
+				_draw_corner_brackets(mpos, 2.0 + pulse_px, 6.0, target_col)
 			else:
 				if not is_danger:
 					draw_rect(Rect2(mpos.x + 3.0, mpos.y + 3.0, 26.0, 26.0), COLOR_MOVE_FILL, true)
@@ -559,10 +578,12 @@ func _draw() -> void:
 		var sh_w: float = 14.0 - bob
 		draw_rect(Rect2(roundf(cpos.x + 16.0 - sh_w * 0.5), cpos.y + 24.0, sh_w, 4.0), COLOR_CAST_SHADOW, true)
 
-		# Свечение, если текущая фигура может забрать эту монету
-		if coin.target_piece == _player_piece and not _is_game_over:
+		# Свечение, если текущая фигура может забрать эту монету (Ферзь забирает любые!)
+		var can_pick: bool = (_player_piece == ChessRules.PieceType.QUEEN) or (coin.target_piece == _player_piece)
+		if can_pick and not _is_game_over:
+			var glow_col: Color = Color(1.0, 0.84, 0.28, 1.0) if _player_piece == ChessRules.PieceType.QUEEN else piece_color
 			var glow_a: float = 0.22 + 0.12 * sin(_anim_time * 6.0)
-			draw_rect(Rect2(cpos.x + 5.0, cpos.y + 5.0 + bob, 22.0, 22.0), Color(piece_color.r, piece_color.g, piece_color.b, glow_a), true)
+			draw_rect(Rect2(cpos.x + 5.0, cpos.y + 5.0 + bob, 22.0, 22.0), Color(glow_col.r, glow_col.g, glow_col.b, glow_a), true)
 
 		var coin_tex: Texture2D = _tex_coins.get(coin.target_piece) as Texture2D
 		if coin_tex != null:
@@ -575,6 +596,22 @@ func _draw() -> void:
 			var gy: float = cpos.y + 9.0 + bob + roundf((glint_t / 0.24) * 10.0)
 			draw_rect(Rect2(gx, gy, 2.0, 2.0), Color(1.0, 1.0, 0.92, 0.85), true)
 
+	# 9б. Редкий рунный артефакт (Щит / Песочные часы / Корона Ферзя)
+	if _artifact != null:
+		var apos: Vector2 = grid_to_local_pos(_artifact.cell)
+		var abob: float = roundf(sin(_anim_time * 5.2) * 2.0)
+		var acol: Color = ArtifactData.get_artifact_color(_artifact.artifact_type)
+		var ash_w: float = 16.0 - abob
+		draw_rect(Rect2(roundf(apos.x + 16.0 - ash_w * 0.5), apos.y + 25.0, ash_w, 4.0), COLOR_CAST_SHADOW, true)
+		var aglow: float = 0.24 + 0.14 * sin(_anim_time * 7.0)
+		draw_rect(Rect2(apos.x + 3.0, apos.y + 3.0 + abob, 26.0, 26.0), Color(acol.r, acol.g, acol.b, aglow), true)
+		var atex: Texture2D = _tex_artifacts.get(_artifact.artifact_type) as Texture2D
+		if atex != null:
+			draw_texture(atex, apos + Vector2(0.0, abob))
+		var badge_font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
+		draw_rect(Rect2(apos.x + 21.0, apos.y + 21.0, 10.0, 10.0), Color(0.06, 0.05, 0.10, 0.9), true)
+		draw_string(badge_font, apos + Vector2(23.0, 29.0), "%d" % _artifact.moves_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, acol)
+
 	# 10. Призрачный шлейф рывка игрока (afterimage)
 	for ghost: Dictionary in _afterimages:
 		var g_ratio: float = clampf(float(ghost["life"]) / float(ghost["max_life"]), 0.0, 1.0)
@@ -585,13 +622,20 @@ func _draw() -> void:
 			var tint: Color = Color(g_col.r, g_col.g, g_col.b, g_ratio * 0.42)
 			draw_texture(g_tex, Vector2(roundf(g_pos.x - 16.0), roundf(g_pos.y - 16.0)), tint)
 
-	# 11. Контактная тень + Фигура игрока (с лёгким «дыханием» и отскоком)
+	# 11. Контактная тень + Аура баффов + Фигура игрока (с лёгким «дыханием» и отскоком)
 	var idle_bob: float = 0.0 if _is_game_over else (0.0 if sin(_anim_time * 3.5) < 0.4 else -1.0)
 	draw_rect(
 		Rect2(roundf(_player_visual_pos.x - 10.0), roundf(_player_visual_pos.y + 11.0), 20.0, 4.0),
 		Color(0.01, 0.01, 0.03, 0.48),
 		true
 	)
+	if _player_piece == ChessRules.PieceType.QUEEN and not _is_game_over:
+		var qglow: float = 0.25 + 0.14 * sin(_anim_time * 8.0)
+		draw_rect(
+			Rect2(roundf(_player_visual_pos.x - 15.0), roundf(_player_visual_pos.y - 15.0), 30.0, 30.0),
+			Color(1.0, 0.84, 0.28, qglow),
+			true
+		)
 	var piece_tex: Texture2D = _tex_pieces.get(_player_piece) as Texture2D
 	if piece_tex != null:
 		var draw_size: float = float(TILE_SIZE) * _piece_scale
@@ -601,6 +645,15 @@ func _draw() -> void:
 		)
 		var tint: Color = Color(1.0, 0.32, 0.32, 1.0) if _is_game_over else Color.WHITE
 		draw_texture_rect(piece_tex, Rect2(top_left.x, top_left.y, draw_size, draw_size), false, tint)
+	if _has_shield and not _is_game_over:
+		var sa: float = 0.72 + 0.25 * sin(_anim_time * 6.5)
+		var scol: Color = Color(0.32, 0.86, 1.0, sa)
+		_draw_corner_brackets(
+			Vector2(roundf(_player_visual_pos.x - 16.0), roundf(_player_visual_pos.y - 16.0)),
+			1.0,
+			5.0,
+			scol
+		)
 
 	# 12. 4 живые угловые жаровни на каменной оправе арены
 	_draw_corner_brazier(Vector2(bx - 5.0, by - 5.0), 0.0)

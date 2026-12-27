@@ -63,12 +63,16 @@ const TIER_4_PATTERNS: Array[PatternType] = [
 ]
 
 
-static func get_warning_duration(score: int) -> float:
+static func get_warning_duration(score: int, is_blitz: bool = false) -> float:
+	if is_blitz:
+		return MIN_WARNING_DURATION
 	var steps: int = floori(float(maxi(score, 0)) / float(SPEEDUP_STEP_SCORE))
 	return maxf(MIN_WARNING_DURATION, BASE_WARNING_DURATION - float(steps) * SPEEDUP_STEP_SECONDS)
 
 
-static func should_spawn_wave_attack(rng: RandomNumberGenerator, score: int) -> bool:
+static func should_spawn_wave_attack(rng: RandomNumberGenerator, score: int, is_blitz: bool = false) -> bool:
+	if is_blitz:
+		return rng.randf() < 0.50
 	if score < WAVE_UNLOCK_SCORE:
 		return false
 	var chance: float = 0.42 if score < 750 else 0.50
@@ -83,10 +87,11 @@ static func generate_warnings(
 	coins: Array[CoinData],
 	moves_budget: int,
 	score: int,
-	board_size: int = ChessRules.DEFAULT_BOARD_SIZE
+	board_size: int = ChessRules.DEFAULT_BOARD_SIZE,
+	is_blitz: bool = false
 ) -> Array[Vector2i]:
-	var pattern_count: int = _get_pattern_count(score)
-	var pool: Array[PatternType] = _get_unlocked_patterns(score)
+	var pattern_count: int = _get_pattern_count(score, is_blitz)
+	var pool: Array[PatternType] = TIER_4_PATTERNS if is_blitz else _get_unlocked_patterns(score)
 	var reachable_cells: Array[Vector2i] = _get_all_reachable_cells(player_cell, wall_cells, board_size)
 	var max_coverage: int = floori(float(board_size * board_size - wall_cells.size()) * 0.65)
 	var coin_maps: Array[Dictionary] = _build_coin_maps(coins, wall_cells, board_size, moves_budget)
@@ -131,23 +136,28 @@ static func generate_warnings(
 	return []
 
 
-## Генерирует волновую атаку (клетка за клеткой), доступную с 250+ очков.
+## Генерирует волновую атаку (клетка за клеткой), доступную с 250+ очков (в Блице — с 0 на макс. скорости).
 static func generate_wave_attack(
 	rng: RandomNumberGenerator,
 	player_cell: Vector2i,
 	wall_cells: Array[Vector2i],
 	score: int,
-	board_size: int = ChessRules.DEFAULT_BOARD_SIZE
+	board_size: int = ChessRules.DEFAULT_BOARD_SIZE,
+	is_blitz: bool = false
 ) -> WaveAttack:
 	var wave: WaveAttack = WaveAttack.new()
-	var speed_steps: int = floori(float(maxi(score - WAVE_UNLOCK_SCORE, 0)) / 150.0)
-	wave.telegraph_duration = maxf(0.65, 0.85 - float(speed_steps) * 0.03)
-	wave.step_interval = maxf(0.15, 0.24 - float(speed_steps) * 0.015)
+	if is_blitz:
+		wave.telegraph_duration = 0.65
+		wave.step_interval = 0.15
+	else:
+		var speed_steps: int = floori(float(maxi(score - WAVE_UNLOCK_SCORE, 0)) / 150.0)
+		wave.telegraph_duration = maxf(0.65, 0.85 - float(speed_steps) * 0.03)
+		wave.step_interval = maxf(0.15, 0.24 - float(speed_steps) * 0.015)
 
 	var kinds: Array[String] = ["row", "col", "diag"]
-	if score >= 500:
+	if is_blitz or score >= 500:
 		kinds.append("wall_sweep")
-	if score >= 750:
+	if is_blitz or score >= 750:
 		kinds.append("ring")
 		kinds.append("double_sweep")
 
@@ -405,7 +415,13 @@ static func _has_safe_route_to_coin(
 	return false
 
 
-static func _get_pattern_count(score: int) -> int:
+static func _get_pattern_count(score: int, is_blitz: bool = false) -> int:
+	if is_blitz:
+		if score >= 900:
+			return 4
+		if score >= 300:
+			return 3
+		return 2
 	if score >= 1500:
 		return 4
 	if score >= 600:

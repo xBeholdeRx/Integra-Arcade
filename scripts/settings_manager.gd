@@ -5,8 +5,10 @@ extends RefCounted
 ## и раскладку клавиш в одном файле user://save_data.cfg.
 
 const SAVE_PATH: String = "user://save_data.cfg"
+const MAX_LEADERBOARD_ENTRIES: int = 5
 
 var best_score: int = 0
+var leaderboard: Array[Dictionary] = []
 var sfx_volume: float = 0.8
 var music_volume: float = 0.55
 var sfx_muted: bool = false
@@ -36,6 +38,13 @@ func load_all() -> void:
 	key_knight = int(config.get_value("controls", "key_knight", KEY_3))
 	key_restart = int(config.get_value("controls", "key_restart", KEY_R))
 
+	leaderboard.clear()
+	var lb_count: int = clampi(int(config.get_value("leaderboard", "count", 0)), 0, MAX_LEADERBOARD_ENTRIES)
+	for i: int in range(lb_count):
+		var raw_entry: Variant = config.get_value("leaderboard", "entry_%d" % i, {})
+		if raw_entry is Dictionary:
+			leaderboard.append(raw_entry as Dictionary)
+
 
 func save_all() -> void:
 	var config: ConfigFile = ConfigFile.new()
@@ -50,7 +59,33 @@ func save_all() -> void:
 	config.set_value("controls", "key_bishop", key_bishop)
 	config.set_value("controls", "key_knight", key_knight)
 	config.set_value("controls", "key_restart", key_restart)
+
+	config.set_value("leaderboard", "count", leaderboard.size())
+	for i: int in range(leaderboard.size()):
+		config.set_value("leaderboard", "entry_%d" % i, leaderboard[i])
+
 	config.save(SAVE_PATH)
+
+
+func record_run(score: int, is_blitz: bool, max_combo: int, board_size: int, coins: int) -> void:
+	if score <= 0:
+		return
+
+	leaderboard.append({
+		"score": score,
+		"mode": "Блиц" if is_blitz else "Классика",
+		"max_combo": maxi(max_combo, 1),
+		"board_size": board_size,
+		"coins": coins,
+	})
+	leaderboard.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("score", 0)) > int(b.get("score", 0))
+	)
+	if leaderboard.size() > MAX_LEADERBOARD_ENTRIES:
+		leaderboard.resize(MAX_LEADERBOARD_ENTRIES)
+	if score > best_score:
+		best_score = score
+	save_all()
 
 
 func apply_display_settings() -> void:

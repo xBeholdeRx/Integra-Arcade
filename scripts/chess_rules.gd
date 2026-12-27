@@ -10,6 +10,7 @@ enum PieceType {
 	ROOK,
 	BISHOP,
 	KNIGHT,
+	QUEEN,
 }
 
 const ALL_PIECES: Array[PieceType] = [
@@ -56,6 +57,8 @@ static func get_piece_name(piece: PieceType) -> String:
 			return "Слон"
 		PieceType.KNIGHT:
 			return "Конь"
+		PieceType.QUEEN:
+			return "Ферзь"
 	return "Фигура"
 
 
@@ -67,6 +70,8 @@ static func get_piece_color(piece: PieceType) -> Color:
 			return Color(0.28, 0.90, 0.50, 1.0)
 		PieceType.KNIGHT:
 			return Color(0.84, 0.42, 1.0, 1.0)
+		PieceType.QUEEN:
+			return Color(1.0, 0.84, 0.28, 1.0)
 	return Color.WHITE
 
 
@@ -88,6 +93,9 @@ static func get_valid_moves(
 				var target: Vector2i = origin + offset
 				if is_inside_board(target, board_size) and not blocked_cells.has(target):
 					moves.append(target)
+		PieceType.QUEEN:
+			moves.append_array(_collect_ray_moves(origin, ROOK_DIRECTIONS, blocked_cells, board_size))
+			moves.append_array(_collect_ray_moves(origin, BISHOP_DIRECTIONS, blocked_cells, board_size))
 
 	return moves
 

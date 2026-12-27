@@ -32,6 +32,8 @@ func _ready() -> void:
 	_streams["strike"] = _gen_strike(0.18, 0.34)
 	_streams["wave_tick"] = _gen_strike(0.085, 0.22)
 	_streams["expand"] = _gen_notes(PackedFloat32Array([392.0, 493.88, 587.33, 783.99]), 0.075, "square", 0.30)
+	_streams["powerup"] = _gen_notes(PackedFloat32Array([523.25, 659.25, 1046.5]), 0.06, "square", 0.28)
+	_streams["shield_break"] = _gen_notes(PackedFloat32Array([784.0, 523.25, 293.66]), 0.055, "square", 0.32)
 	_streams["game_over"] = _gen_notes(PackedFloat32Array([329.63, 277.18, 220.0, 146.83]), 0.105, "square", 0.30)
 	_streams["ui"] = _gen_sweep(520.0, 410.0, 0.035, "square", 0.18)
 
@@ -101,6 +103,14 @@ func play_wave_tick(step_index: int = 0) -> void:
 
 func play_expand() -> void:
 	_play("expand")
+
+
+func play_powerup() -> void:
+	_play("powerup")
+
+
+func play_shield_break() -> void:
+	_play("shield_break")
 
 
 func play_game_over() -> void:
