@@ -1,14 +1,19 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/board_view.gd" id="2_board"]
-[ext_resource type="Texture2D" path="res://assets/sprites/piece_rook.png" id="3_rook"]
-[ext_resource type="Texture2D" path="res://assets/sprites/piece_bishop.png" id="4_bishop"]
-[ext_resource type="Texture2D" path="res://assets/sprites/piece_knight.png" id="5_knight"]
-[ext_resource type="Texture2D" path="res://assets/sprites/wall_pillar.png" id="6_wall"]
+[ext_resource type="Script" path="res://scripts/dungeon_backdrop.gd" id="3_backdrop"]
+[ext_resource type="Texture2D" path="res://assets/sprites/piece_rook.png" id="4_rook"]
+[ext_resource type="Texture2D" path="res://assets/sprites/piece_bishop.png" id="5_bishop"]
+[ext_resource type="Texture2D" path="res://assets/sprites/piece_knight.png" id="6_knight"]
+[ext_resource type="Texture2D" path="res://assets/sprites/wall_pillar_0.png" id="7_wall"]
+[ext_resource type="Texture2D" path="res://assets/sprites/menu_crest.png" id="8_crest"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
+
+[node name="DungeonBackdrop" type="Node2D" parent="."]
+script = ExtResource("3_backdrop")
 
 [node name="BoardView" type="Node2D" parent="."]
 position = Vector2(20, 20)
@@ -33,13 +38,13 @@ grow_vertical = 2
 [node name="Margin" type="MarginContainer" parent="HUD/Panel"]
 layout_mode = 2
 theme_override_constants/margin_left = 10
-theme_override_constants/margin_top = 10
+theme_override_constants/margin_top = 9
 theme_override_constants/margin_right = 10
-theme_override_constants/margin_bottom = 10
+theme_override_constants/margin_bottom = 9
 
 [node name="VBox" type="VBoxContainer" parent="HUD/Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 9
+theme_override_constants/separation = 7
 
 [node name="TitleLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
@@ -66,18 +71,55 @@ horizontal_alignment = 2
 
 [node name="InfoRow" type="HBoxContainer" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
+theme_override_constants/separation = 6
 
 [node name="CoinMovesLabel" type="Label" parent="HUD/Panel/Margin/VBox/InfoRow"]
 layout_mode = 2
-size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 8
-text = "До монеты: 5"
+text = "Ходы:"
+
+[node name="PipRow" type="HBoxContainer" parent="HUD/Panel/Margin/VBox/InfoRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_constants/separation = 3
+
+[node name="Pip1" type="ColorRect" parent="HUD/Panel/Margin/VBox/InfoRow/PipRow"]
+custom_minimum_size = Vector2(10, 8)
+layout_mode = 2
+color = Color(0.96, 0.8, 0.28, 1)
+
+[node name="Pip2" type="ColorRect" parent="HUD/Panel/Margin/VBox/InfoRow/PipRow"]
+custom_minimum_size = Vector2(10, 8)
+layout_mode = 2
+color = Color(0.96, 0.8, 0.28, 1)
+
+[node name="Pip3" type="ColorRect" parent="HUD/Panel/Margin/VBox/InfoRow/PipRow"]
+custom_minimum_size = Vector2(10, 8)
+layout_mode = 2
+color = Color(0.96, 0.8, 0.28, 1)
+
+[node name="Pip4" type="ColorRect" parent="HUD/Panel/Margin/VBox/InfoRow/PipRow"]
+custom_minimum_size = Vector2(10, 8)
+layout_mode = 2
+color = Color(0.96, 0.8, 0.28, 1)
+
+[node name="Pip5" type="ColorRect" parent="HUD/Panel/Margin/VBox/InfoRow/PipRow"]
+custom_minimum_size = Vector2(10, 8)
+layout_mode = 2
+color = Color(0.96, 0.8, 0.28, 1)
 
 [node name="TimerLabel" type="Label" parent="HUD/Panel/Margin/VBox/InfoRow"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 8
 text = "Старт: 1 ход"
 horizontal_alignment = 2
+
+[node name="DangerBar" type="ProgressBar" parent="HUD/Panel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 7)
+layout_mode = 2
+max_value = 1.0
+show_percentage = false
 
 [node name="FormRow" type="HBoxContainer" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
@@ -97,25 +139,34 @@ horizontal_alignment = 2
 
 [node name="FormButtons" type="VBoxContainer" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 5
 
 [node name="RookButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 8
 text = "[1] Ладья (+) прямые"
+icon = ExtResource("4_rook")
+alignment = 0
 
 [node name="BishopButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 8
 text = "[2] Слон (×) диаг."
+icon = ExtResource("5_bishop")
+alignment = 0
 
 [node name="KnightButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 8
 text = "[3] Конь (Г) прыжок"
+icon = ExtResource("6_knight")
+alignment = 0
 
 [node name="ActionRow" type="HBoxContainer" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
@@ -138,10 +189,8 @@ text = "[Esc] Пауза"
 layout_mode = 2
 theme_override_colors/font_color = Color(0.68, 0.65, 0.78, 1)
 theme_override_font_sizes/font_size = 7
-text = "Комбо за 1-3 хода: x2=+15,
-x3=+20, x4+=+30.
-Конь прыгает через стены."
-autowrap_mode = 3
+text = "Комбо 1-3х: x2=+15 x3=+20 x4+=+30"
+horizontal_alignment = 1
 
 [node name="GameOverOverlay" type="Control" parent="."]
 visible = false
@@ -236,7 +285,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.05, 0.042, 0.075, 0.94)
+color = Color(0.035, 0.028, 0.055, 0.72)
 
 [node name="Center" type="CenterContainer" parent="MainMenuOverlay"]
 layout_mode = 1
@@ -247,24 +296,49 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Panel" type="PanelContainer" parent="MainMenuOverlay/Center"]
-custom_minimum_size = Vector2(420, 0)
+custom_minimum_size = Vector2(430, 0)
 layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="MainMenuOverlay/Center/Panel"]
 layout_mode = 2
 theme_override_constants/margin_left = 24
-theme_override_constants/margin_top = 18
+theme_override_constants/margin_top = 14
 theme_override_constants/margin_right = 24
-theme_override_constants/margin_bottom = 16
+theme_override_constants/margin_bottom = 14
 
 [node name="VBox" type="VBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 9
+
+[node name="CrestRow" type="HBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 16
+alignment = 1
+
+[node name="LeftStatue" type="TextureRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow"]
+custom_minimum_size = Vector2(32, 32)
+layout_mode = 2
+size_flags_vertical = 8
+texture = ExtResource("4_rook")
+stretch_mode = 5
+
+[node name="CrestIcon" type="TextureRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow"]
+custom_minimum_size = Vector2(48, 48)
+layout_mode = 2
+texture = ExtResource("8_crest")
+stretch_mode = 5
+
+[node name="RightStatue" type="TextureRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow"]
+custom_minimum_size = Vector2(32, 32)
+layout_mode = 2
+size_flags_vertical = 8
+texture = ExtResource("6_knight")
+stretch_mode = 5
 
 [node name="MenuTitle" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 20
 text = "INTEGRA"
 horizontal_alignment = 1
 
@@ -278,7 +352,7 @@ horizontal_alignment = 1
 [node name="MenuBestLabel" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.82, 0.45, 1)
-theme_override_font_sizes/font_size = 9
+theme_override_font_sizes/font_size = 8
 text = "Лучший рекорд: 0"
 horizontal_alignment = 1
 
@@ -327,7 +401,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.04, 0.035, 0.065, 0.92)
+color = Color(0.035, 0.028, 0.055, 0.84)
 
 [node name="Center" type="CenterContainer" parent="HowToPlayOverlay"]
 layout_mode = 1
@@ -371,7 +445,7 @@ theme_override_constants/separation = 6
 [node name="Icon" type="TextureRect" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/RookBox"]
 custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
-texture = ExtResource("3_rook")
+texture = ExtResource("4_rook")
 stretch_mode = 5
 
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/RookBox"]
@@ -388,7 +462,7 @@ theme_override_constants/separation = 6
 [node name="Icon" type="TextureRect" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/BishopBox"]
 custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
-texture = ExtResource("4_bishop")
+texture = ExtResource("5_bishop")
 stretch_mode = 5
 
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/BishopBox"]
@@ -405,7 +479,7 @@ theme_override_constants/separation = 6
 [node name="Icon" type="TextureRect" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/KnightBox"]
 custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
-texture = ExtResource("5_knight")
+texture = ExtResource("6_knight")
 stretch_mode = 5
 
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/KnightBox"]
@@ -422,7 +496,7 @@ theme_override_constants/separation = 6
 [node name="Icon" type="TextureRect" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/WallBox"]
 custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
-texture = ExtResource("6_wall")
+texture = ExtResource("7_wall")
 stretch_mode = 5
 
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/WallBox"]
@@ -476,7 +550,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.04, 0.035, 0.065, 0.82)
+color = Color(0.035, 0.028, 0.055, 0.78)
 
 [node name="Center" type="CenterContainer" parent="PauseOverlay"]
 layout_mode = 1
@@ -546,7 +620,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.04, 0.035, 0.065, 0.9)
+color = Color(0.035, 0.028, 0.055, 0.84)
 
 [node name="Center" type="CenterContainer" parent="SettingsOverlay"]
 layout_mode = 1

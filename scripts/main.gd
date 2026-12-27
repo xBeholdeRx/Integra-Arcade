@@ -34,7 +34,9 @@ enum HazardPhase {
 @onready var score_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/ScoreLabel
 @onready var best_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/BestLabel
 @onready var coin_moves_label: Label = $HUD/Panel/Margin/VBox/InfoRow/CoinMovesLabel
+@onready var pip_row: HBoxContainer = $HUD/Panel/Margin/VBox/InfoRow/PipRow
 @onready var timer_label: Label = $HUD/Panel/Margin/VBox/InfoRow/TimerLabel
+@onready var danger_bar: ProgressBar = $HUD/Panel/Margin/VBox/DangerBar
 @onready var form_label: Label = $HUD/Panel/Margin/VBox/FormRow/FormLabel
 @onready var combo_label: Label = $HUD/Panel/Margin/VBox/FormRow/ComboLabel
 @onready var rook_button: Button = $HUD/Panel/Margin/VBox/FormButtons/RookButton
@@ -182,7 +184,9 @@ func _process(delta: float) -> void:
 			if _hazard_timer <= 0.0:
 				_resolve_hazard_strike()
 			else:
-				board_view.set_warning_progress(_get_warning_progress())
+				var progress: float = _get_warning_progress()
+				board_view.set_warning_progress(progress)
+				danger_bar.value = progress
 				_update_timer_label()
 
 
@@ -754,13 +758,9 @@ func _update_hud() -> void:
 
 	score_label.text = "Очки: %d" % _score
 	best_label.text = "Рекорд: %d" % _settings.best_score
-	coin_moves_label.text = "До монеты: %d" % _moves_left_for_coin
-	if _moves_left_for_coin <= 1:
-		coin_moves_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.35, 1.0))
-	elif _moves_left_for_coin == 2:
-		coin_moves_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.28, 1.0))
-	else:
-		coin_moves_label.add_theme_color_override("font_color", Color(0.92, 0.90, 0.96, 1.0))
+	coin_moves_label.text = "Ходы:"
+	_update_coin_pips()
+	danger_bar.value = _get_warning_progress()
 
 	form_label.text = "Форма: %s" % ChessRules.get_piece_name(_current_piece)
 	form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(_current_piece))
@@ -789,6 +789,20 @@ func _update_hud() -> void:
 	rook_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.ROOK
 	bishop_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.BISHOP
 	knight_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.KNIGHT
+
+
+func _update_coin_pips() -> void:
+	var active_col: Color = Color(0.96, 0.80, 0.28, 1.0)
+	if _moves_left_for_coin <= 1:
+		active_col = Color(1.0, 0.30, 0.30, 1.0)
+	elif _moves_left_for_coin == 2:
+		active_col = Color(1.0, 0.65, 0.22, 1.0)
+	var spent_col: Color = Color(0.18, 0.15, 0.24, 1.0)
+
+	for i: int in range(pip_row.get_child_count()):
+		var pip: ColorRect = pip_row.get_child(i) as ColorRect
+		if pip != null:
+			pip.color = active_col if i < _moves_left_for_coin else spent_col
 
 
 func _update_timer_label() -> void:
