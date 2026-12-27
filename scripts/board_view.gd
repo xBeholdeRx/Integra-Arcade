@@ -1,8 +1,8 @@
 class_name BoardView
 extends Node2D
 
-## Отвечает за отрисовку доски 7x7, монет, опасных зон, вспышек ударов,
-## фигуры игрока и обработку кликов мыши.
+## Отвечает за отрисовку доски 7x7, монет, опасных зон с визуальным таймером,
+## вспышек ударов, фигуры игрока и обработку кликов мыши.
 
 signal cell_clicked(cell: Vector2i)
 
@@ -14,12 +14,13 @@ const COLOR_TILE_LIGHT: Color = Color(0.18, 0.21, 0.28, 1.0)
 const COLOR_TILE_DARK: Color = Color(0.13, 0.15, 0.21, 1.0)
 const COLOR_MOVE_FILL: Color = Color(0.20, 0.78, 0.65, 0.24)
 const COLOR_MOVE_DOT: Color = Color(0.32, 0.92, 0.78, 0.85)
-const COLOR_MOVE_DANGER_DOT: Color = Color(1.0, 0.55, 0.30, 0.95)
+const COLOR_MOVE_DANGER_DOT: Color = Color(1.0, 0.62, 0.35, 0.95)
 const COLOR_COIN_TARGET: Color = Color(1.0, 0.84, 0.25, 0.42)
-const COLOR_WARNING_FILL: Color = Color(0.95, 0.22, 0.25, 0.26)
-const COLOR_WARNING_BORDER: Color = Color(1.0, 0.32, 0.32, 0.85)
-const COLOR_STRIKE_FILL: Color = Color(1.0, 0.28, 0.22, 0.78)
-const COLOR_STRIKE_CORE: Color = Color(1.0, 0.88, 0.75, 0.85)
+const COLOR_WARNING_BG: Color = Color(0.95, 0.18, 0.22, 0.18)
+const COLOR_WARNING_CHARGE: Color = Color(0.98, 0.24, 0.24, 0.48)
+const COLOR_WARNING_BORDER: Color = Color(1.0, 0.34, 0.32, 0.92)
+const COLOR_STRIKE_FILL: Color = Color(1.0, 0.28, 0.22, 0.80)
+const COLOR_STRIKE_CORE: Color = Color(1.0, 0.88, 0.75, 0.88)
 const COLOR_HOVER_BORDER: Color = Color(0.95, 0.96, 1.0, 0.65)
 const COLOR_COIN_OUTER: Color = Color(0.98, 0.78, 0.18, 1.0)
 const COLOR_COIN_INNER: Color = Color(1.0, 0.93, 0.55, 1.0)
@@ -32,6 +33,7 @@ var _player_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _valid_moves: Array[Vector2i] = []
 var _coin_cells: Array[Vector2i] = []
 var _warning_cells: Array[Vector2i] = []
+var _warning_progress: float = 0.0
 var _strike_cells: Array[Vector2i] = []
 var _is_game_over: bool = false
 var _hovered_cell: Vector2i = Vector2i(-1, -1)
@@ -40,18 +42,11 @@ var _player_visual_pos: Vector2 = Vector2.ZERO
 var _move_tween: Tween
 var _strike_alpha: float = 0.0
 var _strike_tween: Tween
-var _pulse_time: float = 0.0
 
 
 func _ready() -> void:
 	_player_visual_pos = grid_to_local_center(_player_cell)
 	queue_redraw()
-
-
-func _process(delta: float) -> void:
-	if not _warning_cells.is_empty() and not _is_game_over:
-		_pulse_time += delta * 5.0
-		queue_redraw()
 
 
 func set_board_state(
@@ -60,6 +55,7 @@ func set_board_state(
 	valid_moves: Array[Vector2i],
 	coin_cells: Array[Vector2i],
 	warning_cells: Array[Vector2i],
+	warning_progress: float,
 	is_game_over: bool,
 	animate_move: bool = true
 ) -> void:
@@ -69,6 +65,7 @@ func set_board_state(
 	_valid_moves = valid_moves.duplicate()
 	_coin_cells = coin_cells.duplicate()
 	_warning_cells = warning_cells.duplicate()
+	_warning_progress = clampf(warning_progress, 0.0, 1.0)
 	_is_game_over = is_game_over
 
 	var target_pos: Vector2 = grid_to_local_center(_player_cell)
@@ -77,10 +74,19 @@ func set_board_state(
 			_move_tween.kill()
 		_move_tween = create_tween()
 		_move_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		_move_tween.tween_method(_set_player_visual_pos, _player_visual_pos, target_pos, 0.12)
-	else:
+		_move_tween.tween_method(_set_player_visual_pos, _player_visual_pos, target_pos, 0.10)
+	elif not animate_move:
+		if _move_tween != null and _move_tween.is_running():
+			_move_tween.kill()
+		_player_visual_pos = target_pos
+	elif _move_tween == null or not _move_tween.is_running():
 		_player_visual_pos = target_pos
 
+	queue_redraw()
+
+
+func set_warning_progress(progress: float) -> void:
+	_warning_progress = clampf(progress, 0.0, 1.0)
 	queue_redraw()
 
 
@@ -100,7 +106,7 @@ func flash_strike(cells: Array[Vector2i], keep_visible: bool = false) -> void:
 	if not keep_visible:
 		_strike_tween = create_tween()
 		_strike_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		_strike_tween.tween_method(_set_strike_alpha, 1.0, 0.0, 0.26)
+		_strike_tween.tween_method(_set_strike_alpha, 1.0, 0.0, 0.24)
 
 
 func clear_strike() -> void:
@@ -169,20 +175,11 @@ func _draw() -> void:
 			var tile_color: Color = COLOR_TILE_LIGHT if (x + y) % 2 == 0 else COLOR_TILE_DARK
 			draw_rect(tile_rect, tile_color, true)
 
-	# Опасные клетки (предупреждение перед ударом на следующий ход)
-	var pulse: float = 0.72 + 0.28 * sin(_pulse_time)
-	var warn_fill: Color = Color(
-		COLOR_WARNING_FILL.r,
-		COLOR_WARNING_FILL.g,
-		COLOR_WARNING_FILL.b,
-		COLOR_WARNING_FILL.a * pulse
-	)
-	var warn_border: Color = Color(
-		COLOR_WARNING_BORDER.r,
-		COLOR_WARNING_BORDER.g,
-		COLOR_WARNING_BORDER.b,
-		COLOR_WARNING_BORDER.a * pulse
-	)
+	# Опасные клетки с визуальной «зарядкой» из центра к краям (0.0 -> 1.0 за 1.5 сек)
+	var border_width: float = 2.0 if _warning_progress < 0.75 else 3.0
+	var inner_max: float = float(TILE_SIZE - 4)
+	var charge_size: float = lerpf(6.0, inner_max, _warning_progress)
+
 	for warn_cell: Vector2i in _warning_cells:
 		var warn_rect: Rect2 = Rect2(
 			warn_cell.x * TILE_SIZE + 2,
@@ -190,13 +187,17 @@ func _draw() -> void:
 			TILE_SIZE - 4,
 			TILE_SIZE - 4
 		)
-		draw_rect(warn_rect, warn_fill, true)
-		draw_rect(warn_rect, warn_border, false, 2.0)
-		# Диагональный «крестик» опасности в углу клетки
-		var x0: float = warn_cell.x * TILE_SIZE + 6.0
-		var y0: float = warn_cell.y * TILE_SIZE + 6.0
-		draw_line(Vector2(x0, y0), Vector2(x0 + 6.0, y0 + 6.0), warn_border, 1.5)
-		draw_line(Vector2(x0 + 6.0, y0), Vector2(x0, y0 + 6.0), warn_border, 1.5)
+		draw_rect(warn_rect, COLOR_WARNING_BG, true)
+
+		var center: Vector2 = grid_to_local_center(warn_cell)
+		var charge_rect: Rect2 = Rect2(
+			center.x - charge_size * 0.5,
+			center.y - charge_size * 0.5,
+			charge_size,
+			charge_size
+		)
+		draw_rect(charge_rect, COLOR_WARNING_CHARGE, true)
+		draw_rect(warn_rect, COLOR_WARNING_BORDER, false, border_width)
 
 	# Подсветка доступных ходов
 	if not _is_game_over:

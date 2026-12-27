@@ -67,10 +67,10 @@ size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 12
 text = "Ходы: 0"
 
-[node name="EnergyLabel" type="Label" parent="HUD/Panel/Margin/VBox/InfoRow"]
+[node name="TimerLabel" type="Label" parent="HUD/Panel/Margin/VBox/InfoRow"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
-text = "Энергия: 3/3"
+text = "Старт: 1 ход"
 horizontal_alignment = 2
 
 [node name="FormLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
@@ -105,8 +105,8 @@ text = "[R] Заново"
 [node name="HintLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 10
-text = "Красные клетки бьют после твоего хода!
-Смена формы: -1 энергии, монета: +1."
+text = "Красная зона бьёт через 1.5 сек!
+Меняй фигуры свободно (1 / 2 / 3)."
 autowrap_mode = 3
 
 [node name="GameOverOverlay" type="Control" parent="."]

@@ -11,12 +11,16 @@ enum PatternType {
 	BOMB_3X3,
 }
 
+const ALL_PIECES: Array[ChessRules.PieceType] = [
+	ChessRules.PieceType.ROOK,
+	ChessRules.PieceType.BISHOP,
+	ChessRules.PieceType.KNIGHT,
+]
+
 
 static func generate_warnings(
 	rng: RandomNumberGenerator,
 	player_cell: Vector2i,
-	current_piece: ChessRules.PieceType,
-	can_shift: bool,
 	score: int
 ) -> Array[Vector2i]:
 	var pattern_count: int = 1
@@ -25,13 +29,13 @@ static func generate_warnings(
 	if score >= 140:
 		pattern_count = 3
 
-	var reachable_cells: Array[Vector2i] = _get_all_reachable_cells(player_cell, current_piece, can_shift)
+	var reachable_cells: Array[Vector2i] = _get_all_reachable_cells(player_cell)
 
 	# Пробуем несколько раз сгенерировать честный набор угроз
 	for _attempt: int in range(12):
 		var candidate: Array[Vector2i] = []
 		for i: int in range(pattern_count):
-			var target_player: bool = (i == 0 and rng.randf() < 0.7)
+			var target_player: bool = (i == 0 and rng.randf() < 0.75)
 			var pattern_cells: Array[Vector2i] = _pick_pattern_cells(rng, player_cell, target_player)
 			for cell: Vector2i in pattern_cells:
 				if not candidate.has(cell):
@@ -40,7 +44,7 @@ static func generate_warnings(
 		if _has_safe_escape(reachable_cells, candidate):
 			return candidate
 
-	# Запасной безопасный вариант: простая линия через строку игрока с гарантированным выходом
+	# Запасной безопасный вариант: простая линия через строку игрока
 	var fallback: Array[Vector2i] = _make_row(player_cell.y)
 	if _has_safe_escape(reachable_cells, fallback):
 		return fallback
@@ -48,21 +52,7 @@ static func generate_warnings(
 	return []
 
 
-const ALL_PIECES: Array[ChessRules.PieceType] = [
-	ChessRules.PieceType.ROOK,
-	ChessRules.PieceType.BISHOP,
-	ChessRules.PieceType.KNIGHT,
-]
-
-
-static func _get_all_reachable_cells(
-	player_cell: Vector2i,
-	current_piece: ChessRules.PieceType,
-	can_shift: bool
-) -> Array[Vector2i]:
-	if not can_shift:
-		return ChessRules.get_valid_moves(player_cell, current_piece)
-
+static func _get_all_reachable_cells(player_cell: Vector2i) -> Array[Vector2i]:
 	var combined: Array[Vector2i] = []
 	for piece: ChessRules.PieceType in ALL_PIECES:
 		for move_cell: Vector2i in ChessRules.get_valid_moves(player_cell, piece):
