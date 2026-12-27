@@ -94,9 +94,8 @@ static func get_valid_moves(
 				if is_inside_board(target, board_size) and not blocked_cells.has(target):
 					moves.append(target)
 		PieceType.QUEEN:
-			# Корона Ферзя даёт беспрепятственное движение по всем 8 направлениям (проходит сквозь стены)
-			moves.append_array(_collect_unobstructed_ray_moves(origin, ROOK_DIRECTIONS, blocked_cells, board_size))
-			moves.append_array(_collect_unobstructed_ray_moves(origin, BISHOP_DIRECTIONS, blocked_cells, board_size))
+			moves.append_array(_collect_ray_moves(origin, ROOK_DIRECTIONS, blocked_cells, board_size))
+			moves.append_array(_collect_ray_moves(origin, BISHOP_DIRECTIONS, blocked_cells, board_size))
 
 	return moves
 
@@ -115,24 +114,6 @@ static func _collect_ray_moves(
 			if blocked_cells.has(current):
 				break
 			moves.append(current)
-			current += dir
-
-	return moves
-
-
-static func _collect_unobstructed_ray_moves(
-	origin: Vector2i,
-	directions: Array[Vector2i],
-	blocked_cells: Array[Vector2i],
-	board_size: int
-) -> Array[Vector2i]:
-	var moves: Array[Vector2i] = []
-
-	for dir: Vector2i in directions:
-		var current: Vector2i = origin + dir
-		while is_inside_board(current, board_size):
-			if not blocked_cells.has(current):
-				moves.append(current)
 			current += dir
 
 	return moves
