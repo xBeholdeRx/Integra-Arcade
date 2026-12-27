@@ -483,8 +483,8 @@ func _draw() -> void:
 		var shadow_color: Color = Color(0.0, 0.0, 0.0, life_ratio * 0.85)
 		var pos: Vector2 = popup["pos"] as Vector2
 		var label_text: String = String(popup["text"])
-		draw_string(font, pos + Vector2(-23.0, 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 48.0, popup_font_size, shadow_color)
-		draw_string(font, pos + Vector2(-24.0, 0.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 48.0, popup_font_size, text_color)
+		draw_string(font, pos + Vector2(-35.0, 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 72.0, popup_font_size, shadow_color)
+		draw_string(font, pos + Vector2(-36.0, 0.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 72.0, popup_font_size, text_color)
 
 	# Баннер расширения арены
 	if _banner_time > 0.0:

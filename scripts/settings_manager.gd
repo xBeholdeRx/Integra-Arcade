@@ -1,13 +1,14 @@
 class_name SettingsManager
 extends RefCounted
 
-## Хранит и сохраняет прогресс (рекорд), базовые настройки и раскладку клавиш
-## в одном файле user://save_data.cfg.
+## Хранит и сохраняет прогресс (рекорд), базовые настройки (SFX, музыка, экран)
+## и раскладку клавиш в одном файле user://save_data.cfg.
 
 const SAVE_PATH: String = "user://save_data.cfg"
 
 var best_score: int = 0
 var sfx_volume: float = 0.8
+var music_volume: float = 0.55
 var sfx_muted: bool = false
 var screen_shake: bool = true
 var fullscreen: bool = false
@@ -25,6 +26,7 @@ func load_all() -> void:
 
 	best_score = int(config.get_value("progress", "best_score", 0))
 	sfx_volume = clampf(float(config.get_value("audio", "sfx_volume", 0.8)), 0.0, 1.0)
+	music_volume = clampf(float(config.get_value("audio", "music_volume", 0.55)), 0.0, 1.0)
 	sfx_muted = bool(config.get_value("audio", "sfx_muted", false))
 	screen_shake = bool(config.get_value("video", "screen_shake", true))
 	fullscreen = bool(config.get_value("video", "fullscreen", false))
@@ -39,6 +41,7 @@ func save_all() -> void:
 	var config: ConfigFile = ConfigFile.new()
 	config.set_value("progress", "best_score", best_score)
 	config.set_value("audio", "sfx_volume", sfx_volume)
+	config.set_value("audio", "music_volume", music_volume)
 	config.set_value("audio", "sfx_muted", sfx_muted)
 	config.set_value("video", "screen_shake", screen_shake)
 	config.set_value("video", "fullscreen", fullscreen)
@@ -62,6 +65,7 @@ func apply_display_settings() -> void:
 
 func reset_settings_to_defaults() -> void:
 	sfx_volume = 0.8
+	music_volume = 0.55
 	sfx_muted = false
 	screen_shake = true
 	fullscreen = false
@@ -78,7 +82,6 @@ func set_action_key(action_name: String, new_key: int) -> void:
 	if old_key == new_key:
 		return
 
-	# Если эта клавиша уже занята другим действием — аккуратно меняем их местами
 	for other: String in ["rook", "bishop", "knight", "restart"]:
 		if other != action_name and get_action_key(other) == new_key:
 			_assign_key_raw(other, old_key)
