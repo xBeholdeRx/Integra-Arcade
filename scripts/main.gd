@@ -8,6 +8,7 @@ const START_CELL: Vector2i = Vector2i(3, 3)
 const TARGET_COIN_COUNT: int = 2
 const POINTS_PER_COIN: int = 10
 const MAX_MOVES_WITHOUT_COIN: int = 5
+const GUARANTEED_COIN_REACH_MOVES: int = 4
 const HAZARD_COOLDOWN_DURATION: float = 0.45
 const EXPANSION_BREATHER_DURATION: float = 1.2
 const SAVE_PATH: String = "user://save_data.cfg"
@@ -221,13 +222,26 @@ func _check_arena_expansion() -> bool:
 	_board_size = ArenaPatterns.get_board_size(_arena_stage)
 	_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
 
-	# Убираем монеты, попавшие под новые стены или потерявшие вход, и доспавниваем до нормы
+	# Убираем монеты, попавшие под новые стены или ставшие дальше 4 ходов, и доспавниваем до нормы
+	var dist_from_player: Dictionary = ChessRules.build_distance_map(
+		{_player_cell: 0},
+		_wall_cells,
+		_board_size,
+		GUARANTEED_COIN_REACH_MOVES - 1
+	)
 	var i: int = _coins.size() - 1
 	while i >= 0:
 		var coin: CoinData = _coins[i]
 		var invalid_wall: bool = _wall_cells.has(coin.cell)
-		var unreachable: bool = ChessRules.get_valid_moves(coin.cell, coin.target_piece, _wall_cells, _board_size).is_empty()
-		if invalid_wall or unreachable:
+		var reachable_in_time: bool = ChessRules.can_collect_within_moves(
+			dist_from_player,
+			coin.cell,
+			coin.target_piece,
+			_wall_cells,
+			_board_size,
+			GUARANTEED_COIN_REACH_MOVES
+		)
+		if invalid_wall or not reachable_in_time:
 			_coins.remove_at(i)
 		i -= 1
 
@@ -255,11 +269,14 @@ func _find_coin_index(cell: Vector2i) -> int:
 
 
 func _spawn_warning_wave() -> void:
+	var moves_budget: int = mini(GUARANTEED_COIN_REACH_MOVES, _moves_left_for_coin)
 	_warning_cells = HazardDirector.generate_warnings(
 		_rng,
 		_player_cell,
 		_current_piece,
 		_wall_cells,
+		_coins,
+		moves_budget,
 		_score,
 		_board_size
 	)
@@ -315,13 +332,27 @@ func _spawn_coin() -> void:
 
 
 func _get_spawnable_cells_for_piece(piece: ChessRules.PieceType) -> Array[Vector2i]:
+	var dist_from_player: Dictionary = ChessRules.build_distance_map(
+		{_player_cell: 0},
+		_wall_cells,
+		_board_size,
+		GUARANTEED_COIN_REACH_MOVES - 1
+	)
 	var cells: Array[Vector2i] = []
 	for y: int in range(_board_size):
 		for x: int in range(_board_size):
 			var cell: Vector2i = Vector2i(x, y)
 			if cell == _player_cell or _wall_cells.has(cell) or _find_coin_index(cell) != -1:
 				continue
-			if ChessRules.get_valid_moves(cell, piece, _wall_cells, _board_size).is_empty():
+			# Гарантируем, что до этой монеты реально дойти и забрать её за <= 4 хода
+			if not ChessRules.can_collect_within_moves(
+				dist_from_player,
+				cell,
+				piece,
+				_wall_cells,
+				_board_size,
+				GUARANTEED_COIN_REACH_MOVES
+			):
 				continue
 			cells.append(cell)
 	return cells

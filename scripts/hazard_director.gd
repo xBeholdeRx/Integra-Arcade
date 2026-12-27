@@ -73,6 +73,8 @@ static func generate_warnings(
 	player_cell: Vector2i,
 	current_piece: ChessRules.PieceType,
 	wall_cells: Array[Vector2i],
+	coins: Array[CoinData],
+	moves_budget: int,
 	score: int,
 	board_size: int = ChessRules.DEFAULT_BOARD_SIZE
 ) -> Array[Vector2i]:
@@ -80,8 +82,11 @@ static func generate_warnings(
 	var pool: Array[PatternType] = _get_unlocked_patterns(score)
 	var reachable_cells: Array[Vector2i] = _get_all_reachable_cells(player_cell, wall_cells, board_size)
 	var max_coverage: int = floori(float(board_size * board_size - wall_cells.size()) * 0.65)
+	var coin_maps: Array[Dictionary] = _build_coin_maps(coins, wall_cells, board_size, moves_budget)
 
-	for _attempt: int in range(18):
+	var fallback_escape_candidate: Array[Vector2i] = []
+
+	for _attempt: int in range(20):
 		var candidate: Array[Vector2i] = []
 		for i: int in range(pattern_count):
 			var target_player: bool = (i == 0 and rng.randf() < 0.8)
@@ -97,8 +102,17 @@ static func generate_warnings(
 				if not wall_cells.has(cell) and not candidate.has(cell):
 					candidate.append(cell)
 
-		if candidate.size() <= max_coverage and _has_safe_escape(reachable_cells, candidate):
+		if candidate.size() > max_coverage or not _has_safe_escape(reachable_cells, candidate):
+			continue
+
+		if _has_safe_route_to_coin(player_cell, reachable_cells, candidate, coins, coin_maps, wall_cells, board_size, moves_budget):
 			return candidate
+
+		if fallback_escape_candidate.is_empty():
+			fallback_escape_candidate = candidate
+
+	if not fallback_escape_candidate.is_empty():
+		return fallback_escape_candidate
 
 	# Запасной честный вариант
 	var fallback: Array[Vector2i] = []
@@ -109,6 +123,59 @@ static func generate_warnings(
 		return fallback
 
 	return []
+
+
+static func _build_coin_maps(
+	coins: Array[CoinData],
+	wall_cells: Array[Vector2i],
+	board_size: int,
+	moves_budget: int
+) -> Array[Dictionary]:
+	var maps: Array[Dictionary] = []
+	var rem_limit: int = maxi(moves_budget - 1, 1)
+	for coin: CoinData in coins:
+		maps.append(
+			ChessRules.build_coin_reach_map(coin.cell, coin.target_piece, wall_cells, board_size, rem_limit)
+		)
+	return maps
+
+
+static func _has_safe_route_to_coin(
+	player_cell: Vector2i,
+	reachable_cells: Array[Vector2i],
+	warning_cells: Array[Vector2i],
+	coins: Array[CoinData],
+	coin_maps: Array[Dictionary],
+	wall_cells: Array[Vector2i],
+	board_size: int,
+	moves_budget: int
+) -> bool:
+	if coins.is_empty():
+		return true
+
+	for safe_cell: Vector2i in reachable_cells:
+		if warning_cells.has(safe_cell):
+			continue
+
+		for i: int in range(coins.size()):
+			var coin: CoinData = coins[i]
+			# Вариант 1: этим же безопасным ходом сразу забираем монету её фигурой (1 ход)
+			if safe_cell == coin.cell:
+				var direct_moves: Array[Vector2i] = ChessRules.get_valid_moves(
+					player_cell,
+					coin.target_piece,
+					wall_cells,
+					board_size
+				)
+				if direct_moves.has(coin.cell):
+					return true
+
+			# Вариант 2: после безопасного хода остаётся путь до монеты в пределах бюджета (<= 4 ходов)
+			var reach_map: Dictionary = coin_maps[i]
+			if reach_map.has(safe_cell) and 1 + int(reach_map[safe_cell]) <= moves_budget:
+				return true
+
+	return false
 
 
 static func _get_pattern_count(score: int) -> int:
