@@ -29,29 +29,49 @@ grow_vertical = 2
 [node name="Margin" type="MarginContainer" parent="HUD/Panel"]
 layout_mode = 2
 theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 10
+theme_override_constants/margin_top = 8
 theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 10
+theme_override_constants/margin_bottom = 8
 
 [node name="VBox" type="VBoxContainer" parent="HUD/Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="TitleLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 text = "INTEGRA ARCADE"
 horizontal_alignment = 1
 
-[node name="ScoreLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
+[node name="ScoreRow" type="HBoxContainer" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 15
+
+[node name="ScoreLabel" type="Label" parent="HUD/Panel/Margin/VBox/ScoreRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 14
 text = "Очки: 0"
 
-[node name="MovesLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
+[node name="BestLabel" type="Label" parent="HUD/Panel/Margin/VBox/ScoreRow"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 13
+text = "Рекорд: 0"
+horizontal_alignment = 2
+
+[node name="InfoRow" type="HBoxContainer" parent="HUD/Panel/Margin/VBox"]
+layout_mode = 2
+
+[node name="MovesLabel" type="Label" parent="HUD/Panel/Margin/VBox/InfoRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
 text = "Ходы: 0"
+
+[node name="EnergyLabel" type="Label" parent="HUD/Panel/Margin/VBox/InfoRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Энергия: 3/3"
+horizontal_alignment = 2
 
 [node name="FormLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
@@ -60,7 +80,7 @@ text = "Форма: Ладья"
 
 [node name="FormButtons" type="VBoxContainer" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 5
+theme_override_constants/separation = 4
 
 [node name="RookButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
 layout_mode = 2
@@ -84,7 +104,63 @@ text = "[R] Заново"
 
 [node name="HintLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 11
-text = "Клик по подсвеченной клетке — ход.
-Собирай золотые монеты!"
+theme_override_font_sizes/font_size = 10
+text = "Красные клетки бьют после твоего хода!
+Смена формы: -1 энергии, монета: +1."
 autowrap_mode = 3
+
+[node name="GameOverOverlay" type="Control" parent="."]
+visible = false
+layout_mode = 3
+anchors_preset = 0
+offset_left = 26.0
+offset_top = 26.0
+offset_right = 334.0
+offset_bottom = 334.0
+
+[node name="Backdrop" type="ColorRect" parent="GameOverOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.06, 0.09, 0.84)
+
+[node name="Center" type="CenterContainer" parent="GameOverOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="GameOverOverlay/Center"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="GameOverTitle" type="Label" parent="GameOverOverlay/Center/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.35, 0.35, 1)
+theme_override_font_sizes/font_size = 22
+text = "ИГРА ОКОНЧЕНА"
+horizontal_alignment = 1
+
+[node name="GameOverScoreLabel" type="Label" parent="GameOverOverlay/Center/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Счёт: 0  |  Рекорд: 0"
+horizontal_alignment = 1
+
+[node name="NewRecordLabel" type="Label" parent="GameOverOverlay/Center/VBox"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.84, 0.25, 1)
+theme_override_font_sizes/font_size = 14
+text = "НОВЫЙ РЕКОРД!"
+horizontal_alignment = 1
+
+[node name="PlayAgainButton" type="Button" parent="GameOverOverlay/Center/VBox"]
+layout_mode = 2
+focus_mode = 0
+text = "[R] Играть снова"
