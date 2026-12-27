@@ -1,8 +1,7 @@
 extends Node2D
 
 ## Главный контроллер игры (дирижёр).
-## Режимы «Классика» и «Блиц» (макс. скорость атак с 0), артефакты (Щит, Песочные часы, Корона Ферзя),
-## расширение арены (7x7 -> 10x10), комбо (<=3 ходов), лимит 5 ходов, волны и ТОП-5 рекордов.
+## Режимы: «Классика», «Блиц» и «Сетевая Дуэль» (чистое выживание через Render.com WebSocket relay).
 
 const START_CELL_CLASSIC: Vector2i = Vector2i(3, 3)
 const START_CELL_BLITZ: Vector2i = Vector2i(3, 4)
@@ -23,6 +22,7 @@ const ARTIFACT_TTL_MOVES: int = 6
 const SLOW_DURATION_SECONDS: float = 10.0
 const SLOW_MAX_REDUCTION: float = 0.25
 const QUEEN_DURATION_SECONDS: float = 5.0
+const DUEL_SYNC_INTERVAL: float = 0.12
 
 enum AppState {
 	MAIN_MENU,
@@ -40,6 +40,8 @@ enum HazardPhase {
 }
 
 @onready var board_view: BoardView = $BoardView
+@onready var opponent_board_view: BoardView = $OpponentBoardView
+@onready var hud: Control = $HUD
 @onready var title_label: Label = $HUD/Panel/Margin/VBox/TitleLabel
 @onready var score_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/ScoreLabel
 @onready var best_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/BestLabel
@@ -56,6 +58,16 @@ enum HazardPhase {
 @onready var pause_hud_button: Button = $HUD/Panel/Margin/VBox/ActionRow/PauseButton
 @onready var hint_label: Label = $HUD/Panel/Margin/VBox/HintLabel
 
+@onready var duel_top_bar: Control = $DuelTopBar
+@onready var duel_self_label: Label = $DuelTopBar/Panel/Margin/HBox/LeftBox/DuelSelfLabel
+@onready var duel_rook_btn: Button = $DuelTopBar/Panel/Margin/HBox/LeftBox/MiniForms/DuelRookBtn
+@onready var duel_bishop_btn: Button = $DuelTopBar/Panel/Margin/HBox/LeftBox/MiniForms/DuelBishopBtn
+@onready var duel_knight_btn: Button = $DuelTopBar/Panel/Margin/HBox/LeftBox/MiniForms/DuelKnightBtn
+@onready var duel_room_label: Label = $DuelTopBar/Panel/Margin/HBox/CenterBox/DuelRoomLabel
+@onready var duel_leave_btn: Button = $DuelTopBar/Panel/Margin/HBox/CenterBox/DuelLeaveBtn
+@onready var duel_opp_label: Label = $DuelTopBar/Panel/Margin/HBox/RightBox/DuelOppLabel
+@onready var duel_opp_status_label: Label = $DuelTopBar/Panel/Margin/HBox/RightBox/DuelOppStatusLabel
+
 @onready var game_over_overlay: Control = $GameOverOverlay
 @onready var game_over_reason_label: Label = $GameOverOverlay/Center/VBox/GameOverReasonLabel
 @onready var game_over_score_label: Label = $GameOverOverlay/Center/VBox/GameOverScoreLabel
@@ -64,11 +76,29 @@ enum HazardPhase {
 @onready var play_again_button: Button = $GameOverOverlay/Center/VBox/PlayAgainButton
 @onready var game_over_menu_button: Button = $GameOverOverlay/Center/VBox/GameOverMenuButton
 
+@onready var duel_result_overlay: Control = $DuelResultOverlay
+@onready var duel_result_title: Label = $DuelResultOverlay/Center/Panel/Margin/VBox/DuelResultTitle
+@onready var duel_result_reason: Label = $DuelResultOverlay/Center/Panel/Margin/VBox/DuelResultReason
+@onready var duel_result_score: Label = $DuelResultOverlay/Center/Panel/Margin/VBox/DuelResultScore
+@onready var duel_rematch_status: Label = $DuelResultOverlay/Center/Panel/Margin/VBox/DuelRematchStatus
+@onready var duel_rematch_button: Button = $DuelResultOverlay/Center/Panel/Margin/VBox/BtnRow/DuelRematchButton
+@onready var duel_menu_button: Button = $DuelResultOverlay/Center/Panel/Margin/VBox/BtnRow/DuelMenuButton
+
+@onready var duel_lobby_overlay: Control = $DuelLobbyOverlay
+@onready var server_url_edit: LineEdit = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ServerRow/ServerUrlEdit
+@onready var create_room_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow/CreateRoomBtn
+@onready var room_code_display: Label = $DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow/RoomCodeDisplay
+@onready var join_code_edit: LineEdit = $DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow/JoinCodeEdit
+@onready var join_room_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow/JoinRoomBtn
+@onready var duel_lobby_status: Label = $DuelLobbyOverlay/Center/Panel/Margin/VBox/DuelLobbyStatus
+@onready var duel_lobby_back_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/DuelLobbyBackBtn
+
 @onready var main_menu_overlay: Control = $MainMenuOverlay
 @onready var menu_best_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuBestLabel
 @onready var menu_controls_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuControlsLabel
 @onready var menu_play_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuPlayButton
 @onready var menu_blitz_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuBlitzButton
+@onready var menu_duel_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuDuelButton
 @onready var menu_records_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuRecordsButton
 @onready var menu_how_to_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuHowToButton
 @onready var menu_settings_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow/MenuSettingsButton
@@ -105,13 +135,24 @@ enum HazardPhase {
 
 var _settings: SettingsManager = SettingsManager.new()
 var _sfx: SfxPlayer
+var _duel: DuelClient
 var _app_state: AppState = AppState.MAIN_MENU
 var _settings_open: bool = false
 var _how_to_open: bool = false
 var _records_open: bool = false
+var _duel_lobby_open: bool = false
 var _rebinding_action: String = ""
 
 var _is_blitz: bool = false
+var _is_duel: bool = false
+var _duel_room_code: String = ""
+var _duel_sync_accum: float = 0.0
+var _opponent_score: int = 0
+var _opponent_combo: int = 1
+var _opponent_alive: bool = true
+var _duel_rematch_sent: bool = false
+var _duel_opponent_connected: bool = false
+
 var _arena_stage: int = 0
 var _board_size: int = ChessRules.DEFAULT_BOARD_SIZE
 var _player_cell: Vector2i = START_CELL_CLASSIC
@@ -129,7 +170,6 @@ var _combo: int = 0
 var _max_combo: int = 0
 var _coins_collected: int = 0
 
-# Артефакты и активные баффы
 var _artifact: ArtifactData
 var _next_artifact_coin: int = FIRST_ARTIFACT_COIN
 var _has_shield: bool = false
@@ -155,12 +195,16 @@ func _ready() -> void:
 	add_child(_sfx)
 	_sfx.apply_settings(_settings)
 
+	_duel = DuelClient.new()
+	add_child(_duel)
+
 	_style_form_buttons()
 	_connect_signals()
 
 	if OS.has_feature("web"):
 		menu_quit_button.visible = false
 
+	_apply_singleplayer_layout()
 	_prepare_board_for_new_run(false)
 	_enter_main_menu()
 
@@ -173,17 +217,37 @@ func _connect_signals() -> void:
 	restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz))
 	pause_hud_button.pressed.connect(_toggle_pause)
 
+	duel_rook_btn.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.ROOK))
+	duel_bishop_btn.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.BISHOP))
+	duel_knight_btn.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.KNIGHT))
+	duel_leave_btn.pressed.connect(_enter_main_menu)
+
 	play_again_button.pressed.connect(func() -> void: _start_new_run(_is_blitz))
 	game_over_menu_button.pressed.connect(_enter_main_menu)
+	duel_rematch_button.pressed.connect(_on_duel_rematch_pressed)
+	duel_menu_button.pressed.connect(_enter_main_menu)
 
 	menu_play_button.pressed.connect(func() -> void: _start_new_run(false))
 	menu_blitz_button.pressed.connect(func() -> void: _start_new_run(true))
+	menu_duel_button.pressed.connect(_open_duel_lobby)
 	menu_records_button.pressed.connect(_open_records)
 	menu_how_to_button.pressed.connect(_open_how_to)
 	menu_settings_button.pressed.connect(_open_settings)
 	menu_quit_button.pressed.connect(func() -> void: get_tree().quit())
 	leaderboard_back_button.pressed.connect(_close_records)
 	how_to_back_button.pressed.connect(_close_how_to)
+
+	create_room_btn.pressed.connect(_on_create_room_pressed)
+	join_room_btn.pressed.connect(_on_join_room_pressed)
+	duel_lobby_back_btn.pressed.connect(_close_duel_lobby)
+
+	_duel.room_created.connect(_on_duel_room_created)
+	_duel.duel_started.connect(_on_duel_started)
+	_duel.opponent_state_received.connect(_on_opponent_state_received)
+	_duel.opponent_died.connect(_on_opponent_died)
+	_duel.opponent_rematch_ready.connect(_on_opponent_rematch_ready)
+	_duel.opponent_left.connect(_on_opponent_left)
+	_duel.error_occurred.connect(_on_duel_error)
 
 	pause_resume_button.pressed.connect(_resume_game)
 	pause_restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz))
@@ -205,7 +269,22 @@ func _connect_signals() -> void:
 
 
 func _is_modal_open() -> bool:
-	return _settings_open or _how_to_open or _records_open
+	return _settings_open or _how_to_open or _records_open or _duel_lobby_open
+
+
+func _apply_singleplayer_layout() -> void:
+	board_view.set_layout(Vector2(20.0, 20.0), 1.0, true)
+	opponent_board_view.visible = false
+	hud.visible = true
+	duel_top_bar.visible = false
+
+
+func _apply_duel_layout() -> void:
+	board_view.set_layout(Vector2(16.0, 60.0), 0.88, true)
+	opponent_board_view.visible = true
+	opponent_board_view.set_layout(Vector2(342.0, 60.0), 0.88, false)
+	hud.visible = false
+	duel_top_bar.visible = true
 
 
 func _process(delta: float) -> void:
@@ -214,14 +293,12 @@ func _process(delta: float) -> void:
 
 	var buff_hud_dirty: bool = false
 
-	# Таймер руны замедления (10 сек: от -25% скорости, восстановление по 10% каждую секунду)
 	if _slow_timer > 0.0:
 		_slow_timer = maxf(_slow_timer - delta, 0.0)
 		buff_hud_dirty = true
 		if _slow_timer <= 0.0:
 			board_view.set_artifact_and_buffs(_artifact, _has_shield, false)
 
-	# Таймер Короны Ферзя (5 сек беспрепятственного движения без траты зарядов ходов)
 	if _queen_timer > 0.0:
 		_queen_timer = maxf(_queen_timer - delta, 0.0)
 		buff_hud_dirty = true
@@ -236,12 +313,14 @@ func _process(delta: float) -> void:
 		_update_buff_hint()
 		if _queen_timer > 0.0:
 			form_label.text = "Ферзь: %.1fс" % _queen_timer
+		if _is_duel:
+			_update_duel_top_bar()
 
 	var hazard_delta: float = delta * _get_hazard_time_scale()
 
 	match _hazard_phase:
 		HazardPhase.WAITING_FIRST_MOVE:
-			return
+			pass
 		HazardPhase.COOLDOWN:
 			_hazard_timer -= delta
 			if _hazard_timer <= 0.0:
@@ -267,6 +346,12 @@ func _process(delta: float) -> void:
 			_hazard_timer -= hazard_delta
 			if _hazard_timer <= 0.0:
 				_advance_rolling_wave()
+
+	if _is_duel:
+		_duel_sync_accum += delta
+		if _duel_sync_accum >= DUEL_SYNC_INTERVAL:
+			_duel_sync_accum = 0.0
+			_send_duel_snapshot()
 
 
 func _get_hazard_time_scale() -> float:
@@ -307,6 +392,10 @@ func _input(event: InputEvent) -> void:
 			_close_how_to()
 		elif _records_open:
 			_close_records()
+		elif _duel_lobby_open:
+			_close_duel_lobby()
+		elif _is_duel and (_app_state == AppState.PLAYING or _app_state == AppState.GAME_OVER):
+			_enter_main_menu()
 		elif _app_state == AppState.PLAYING or _app_state == AppState.PAUSED:
 			_toggle_pause()
 		return
@@ -315,7 +404,7 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if _app_state == AppState.GAME_OVER:
-		if key_event.keycode == _settings.key_restart:
+		if not _is_duel and key_event.keycode == _settings.key_restart:
 			get_viewport().set_input_as_handled()
 			_start_new_run(_is_blitz)
 		return
@@ -329,7 +418,7 @@ func _input(event: InputEvent) -> void:
 		_switch_piece(ChessRules.PieceType.BISHOP)
 	elif key_event.keycode == _settings.key_knight:
 		_switch_piece(ChessRules.PieceType.KNIGHT)
-	elif key_event.keycode == _settings.key_restart:
+	elif not _is_duel and key_event.keycode == _settings.key_restart:
 		_start_new_run(_is_blitz)
 
 
@@ -337,6 +426,9 @@ func _style_form_buttons() -> void:
 	_style_form_button(rook_button, ChessRules.PieceType.ROOK)
 	_style_form_button(bishop_button, ChessRules.PieceType.BISHOP)
 	_style_form_button(knight_button, ChessRules.PieceType.KNIGHT)
+	_style_form_button(duel_rook_btn, ChessRules.PieceType.ROOK)
+	_style_form_button(duel_bishop_btn, ChessRules.PieceType.BISHOP)
+	_style_form_button(duel_knight_btn, ChessRules.PieceType.KNIGHT)
 
 
 func _style_form_button(btn: Button, piece: ChessRules.PieceType) -> void:
@@ -347,11 +439,16 @@ func _style_form_button(btn: Button, piece: ChessRules.PieceType) -> void:
 
 
 func _enter_main_menu() -> void:
+	_duel.disconnect_from_server()
+	_is_duel = false
+	_duel_opponent_connected = false
 	_app_state = AppState.MAIN_MENU
 	_settings_open = false
 	_how_to_open = false
 	_records_open = false
+	_duel_lobby_open = false
 	_rebinding_action = ""
+	_apply_singleplayer_layout()
 	_sfx.set_music_ducked(true)
 	_update_overlays()
 	_update_main_menu_ui()
@@ -359,19 +456,29 @@ func _enter_main_menu() -> void:
 
 
 func _start_new_run(blitz: bool) -> void:
+	_duel.disconnect_from_server()
+	_is_duel = false
+	_duel_opponent_connected = false
 	_sfx.play_ui_click()
 	_settings_open = false
 	_how_to_open = false
 	_records_open = false
+	_duel_lobby_open = false
 	_rebinding_action = ""
 	_app_state = AppState.PLAYING
+	_apply_singleplayer_layout()
 	_sfx.set_music_ducked(false)
 	_prepare_board_for_new_run(blitz)
 	_update_overlays()
 	_refresh_state(false)
 
 
-func _prepare_board_for_new_run(blitz: bool) -> void:
+func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1) -> void:
+	if fixed_seed > 0:
+		_rng.seed = fixed_seed
+	else:
+		_rng.randomize()
+
 	_is_blitz = blitz
 	_arena_stage = 1 if _is_blitz else 0
 	_board_size = ArenaPatterns.get_board_size(_arena_stage)
@@ -411,11 +518,307 @@ func _prepare_board_for_new_run(blitz: bool) -> void:
 	for _i: int in range(TARGET_COIN_COUNT):
 		_spawn_coin()
 
-	if _is_blitz:
+	if _is_duel:
+		board_view.show_arena_banner("ДУЭЛЬ!", "Выживи дольше соперника!")
+	elif _is_blitz:
 		board_view.show_arena_banner("РЕЖИМ БЛИЦ!", "Макс. скорость атак!")
 
 
+# ==================== СЕТЕВАЯ ДУЭЛЬ (ЛОББИ И СИНХРОНИЗАЦИЯ) ====================
+
+func _open_duel_lobby() -> void:
+	_sfx.play_ui_click()
+	_duel.disconnect_from_server()
+	_duel_lobby_open = true
+	server_url_edit.text = _settings.duel_server_url
+	room_code_display.text = "КОД: ----"
+	join_code_edit.text = ""
+	duel_lobby_status.text = "Вставь адрес Render-сервера и создай комнату или введи код."
+	_update_overlays()
+
+
+func _close_duel_lobby() -> void:
+	_sfx.play_ui_click()
+	_duel.disconnect_from_server()
+	_duel_lobby_open = false
+	_update_overlays()
+
+
+func _save_server_url_from_ui() -> String:
+	var url: String = server_url_edit.text.strip_edges()
+	if not url.is_empty():
+		_settings.duel_server_url = url
+		_settings.save_all()
+	return _settings.duel_server_url
+
+
+func _on_create_room_pressed() -> void:
+	_sfx.play_ui_click()
+	var url: String = _save_server_url_from_ui()
+	room_code_display.text = "КОД: ..."
+	duel_lobby_status.text = "Подключение к серверу (Render может просыпаться 20-30с)..."
+	_duel.create_room(url)
+
+
+func _on_join_room_pressed() -> void:
+	_sfx.play_ui_click()
+	var code: String = join_code_edit.text.strip_edges()
+	if code.is_empty():
+		duel_lobby_status.text = "Сначала введи 4-значный код комнаты!"
+		return
+	var url: String = _save_server_url_from_ui()
+	duel_lobby_status.text = "Вход в комнату #%s..." % code
+	_duel.join_room(url, code)
+
+
+func _on_duel_room_created(code: String) -> void:
+	_sfx.play_powerup()
+	room_code_display.text = "КОД: %s" % code
+	duel_lobby_status.text = "Комната #%s готова! Скинь код другу — ждём соперника..." % code
+
+
+func _on_duel_error(message: String) -> void:
+	room_code_display.text = "КОД: ----"
+	duel_lobby_status.text = "Ошибка: %s" % message
+
+
+func _on_duel_started(match_seed: int, _is_host: bool, code: String) -> void:
+	_sfx.play_expand()
+	_is_duel = true
+	_duel_room_code = code
+	_duel_lobby_open = false
+	_duel_opponent_connected = true
+	_duel_rematch_sent = false
+	_duel_sync_accum = 0.0
+	_opponent_score = 0
+	_opponent_combo = 1
+	_opponent_alive = true
+	_app_state = AppState.PLAYING
+
+	_apply_duel_layout()
+	_sfx.set_music_ducked(false)
+	_prepare_board_for_new_run(false, match_seed)
+
+	# Сбрасываем визуал доски соперника в синхронный старт
+	opponent_board_view.clear_strike()
+	opponent_board_view.clear_wave_visuals()
+	opponent_board_view.clear_popups()
+	opponent_board_view.clear_banner()
+	opponent_board_view.set_artifact_and_buffs(null, false, false)
+	opponent_board_view.set_board_state(
+		_board_size,
+		_player_cell,
+		_current_piece,
+		[],
+		_wall_cells,
+		_coins,
+		[],
+		0.0,
+		false,
+		false
+	)
+
+	_update_overlays()
+	_refresh_state(false)
+	_send_duel_snapshot()
+
+
+func _on_duel_rematch_pressed() -> void:
+	if _duel_rematch_sent or not _duel_opponent_connected:
+		return
+	_sfx.play_ui_click()
+	_duel_rematch_sent = true
+	duel_rematch_button.disabled = true
+	duel_rematch_status.text = "Ждём подтверждения реванша от соперника..."
+	_duel.send_rematch()
+
+
+func _on_opponent_rematch_ready() -> void:
+	if _app_state == AppState.GAME_OVER and _is_duel:
+		duel_rematch_status.text = "Соперник готов к реваншу! Нажми «Реванш»."
+
+
+func _on_opponent_died(opp_score: int, reason: String) -> void:
+	if not _is_duel or _app_state != AppState.PLAYING:
+		return
+	_opponent_alive = false
+	_opponent_score = opp_score
+	_app_state = AppState.GAME_OVER
+	_sfx.play_expand()
+	_sfx.set_music_ducked(true)
+	_show_duel_result(true, "Соперник выбыл (%s)" % reason)
+
+
+func _on_opponent_left() -> void:
+	_duel_opponent_connected = false
+	if not _is_duel:
+		if _duel_lobby_open:
+			duel_lobby_status.text = "Соединение с сервером прервано."
+		return
+
+	if _app_state == AppState.PLAYING:
+		_opponent_alive = false
+		_app_state = AppState.GAME_OVER
+		_sfx.set_music_ducked(true)
+		_show_duel_result(true, "Соперник покинул дуэль")
+	else:
+		duel_rematch_button.disabled = true
+		duel_rematch_status.text = "Соперник отключился."
+
+
+func _show_duel_result(victory: bool, reason: String) -> void:
+	_refresh_state(false)
+	duel_result_title.text = "ПОБЕДА!" if victory else "ПОРАЖЕНИЕ"
+	duel_result_title.add_theme_color_override(
+		"font_color",
+		Color(1.0, 0.84, 0.28, 1.0) if victory else Color(1.0, 0.34, 0.34, 1.0)
+	)
+	duel_result_reason.text = reason
+	duel_result_score.text = "Ты: %d очк.  |  Соперник: %d очк." % [_score, _opponent_score]
+	duel_rematch_button.disabled = not _duel_opponent_connected
+	duel_rematch_status.text = "" if _duel_opponent_connected else "Соперник отключился."
+	_update_overlays()
+
+
+func _pack_cells(cells: Array[Vector2i]) -> Array:
+	var out: Array = []
+	for c: Vector2i in cells:
+		out.append([c.x, c.y])
+	return out
+
+
+func _unpack_cells(raw: Variant) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if not (raw is Array):
+		return out
+	for item: Variant in (raw as Array):
+		if item is Array and (item as Array).size() >= 2:
+			var arr: Array = item as Array
+			out.append(Vector2i(int(arr[0]), int(arr[1])))
+	return out
+
+
+func _send_duel_snapshot() -> void:
+	if not _is_duel or not _duel_opponent_connected:
+		return
+
+	var coins_packed: Array = []
+	for coin: CoinData in _coins:
+		coins_packed.append([coin.cell.x, coin.cell.y, int(coin.target_piece)])
+
+	var art_packed: Array = []
+	if _artifact != null:
+		art_packed = [_artifact.cell.x, _artifact.cell.y, int(_artifact.artifact_type), _artifact.moves_left]
+
+	var wave_packed: Dictionary = {}
+	if _active_wave != null and (_hazard_phase == HazardPhase.WAVE_TELEGRAPH or _hazard_phase == HazardPhase.WAVE_ROLLING):
+		if _hazard_phase == HazardPhase.WAVE_TELEGRAPH:
+			wave_packed = {
+				"p": _pack_cells(_active_wave.get_upcoming_cells(1)),
+				"n": _pack_cells(_active_wave.get_step_cells(0)),
+				"b": [],
+				"t": [],
+				"dx": _active_wave.direction.x,
+				"dy": _active_wave.direction.y,
+			}
+		else:
+			wave_packed = {
+				"p": _pack_cells(_active_wave.get_upcoming_cells(_wave_step_index + 2)),
+				"n": _pack_cells(_active_wave.get_step_cells(_wave_step_index + 1)),
+				"b": _pack_cells(_active_wave.get_step_cells(_wave_step_index)),
+				"t": _pack_cells(_active_wave.get_step_cells(_wave_step_index - 1)),
+				"dx": _active_wave.direction.x,
+				"dy": _active_wave.direction.y,
+			}
+
+	var snapshot: Dictionary = {
+		"bs": _board_size,
+		"px": _player_cell.x,
+		"py": _player_cell.y,
+		"pp": int(_current_piece),
+		"sh": _has_shield,
+		"sl": _slow_timer > 0.0,
+		"sc": _score,
+		"cb": maxi(_combo, 1),
+		"ml": _moves_left_for_coin,
+		"ws": _pack_cells(_wall_cells),
+		"cs": coins_packed,
+		"ar": art_packed,
+		"wn": _pack_cells(_warning_cells),
+		"wp": _get_warning_progress(),
+		"wv": wave_packed,
+	}
+	_duel.send_state(snapshot)
+
+
+func _on_opponent_state_received(data: Dictionary) -> void:
+	if not _is_duel:
+		return
+
+	var opp_bs: int = clampi(int(data.get("bs", 7)), 7, 10)
+	var opp_cell: Vector2i = Vector2i(int(data.get("px", 3)), int(data.get("py", 3)))
+	var opp_piece: ChessRules.PieceType = int(data.get("pp", 0)) as ChessRules.PieceType
+	var opp_shield: bool = bool(data.get("sh", false))
+	var opp_slow: bool = bool(data.get("sl", false))
+	_opponent_score = int(data.get("sc", 0))
+	_opponent_combo = int(data.get("cb", 1))
+
+	var opp_walls: Array[Vector2i] = _unpack_cells(data.get("ws", []))
+	var opp_coins: Array[CoinData] = []
+	var raw_coins: Variant = data.get("cs", [])
+	if raw_coins is Array:
+		for item: Variant in (raw_coins as Array):
+			if item is Array and (item as Array).size() >= 3:
+				var arr: Array = item as Array
+				opp_coins.append(CoinData.new(Vector2i(int(arr[0]), int(arr[1])), int(arr[2]) as ChessRules.PieceType))
+
+	var opp_art: ArtifactData = null
+	var raw_art: Variant = data.get("ar", [])
+	if raw_art is Array and (raw_art as Array).size() >= 4:
+		var a: Array = raw_art as Array
+		opp_art = ArtifactData.new(
+			Vector2i(int(a[0]), int(a[1])),
+			int(a[2]) as ArtifactData.ArtifactType,
+			int(a[3])
+		)
+
+	var opp_warn: Array[Vector2i] = _unpack_cells(data.get("wn", []))
+	var opp_wp: float = float(data.get("wp", 0.0))
+
+	var raw_wv: Variant = data.get("wv", {})
+	if raw_wv is Dictionary and not (raw_wv as Dictionary).is_empty():
+		var wv: Dictionary = raw_wv as Dictionary
+		opponent_board_view.set_wave_visuals(
+			_unpack_cells(wv.get("p", [])),
+			_unpack_cells(wv.get("n", [])),
+			_unpack_cells(wv.get("b", [])),
+			_unpack_cells(wv.get("t", [])),
+			Vector2i(int(wv.get("dx", 0)), int(wv.get("dy", 0)))
+		)
+	else:
+		opponent_board_view.clear_wave_visuals()
+
+	opponent_board_view.set_artifact_and_buffs(opp_art, opp_shield, opp_slow)
+	opponent_board_view.set_board_state(
+		opp_bs,
+		opp_cell,
+		opp_piece,
+		[],
+		opp_walls,
+		opp_coins,
+		opp_warn,
+		opp_wp,
+		not _opponent_alive,
+		true
+	)
+	_update_duel_top_bar()
+
+
+# ==================== МЕНЮ, ПАУЗА, РЕКОРДЫ, НАСТРОЙКИ ====================
+
 func _toggle_pause() -> void:
+	if _is_duel:
+		return
 	_sfx.play_ui_click()
 	if _app_state == AppState.PLAYING:
 		_app_state = AppState.PAUSED
@@ -433,6 +836,7 @@ func _resume_game() -> void:
 	_settings_open = false
 	_how_to_open = false
 	_records_open = false
+	_duel_lobby_open = false
 	_rebinding_action = ""
 	_sfx.set_music_ducked(false)
 	_update_overlays()
@@ -532,9 +936,11 @@ func _update_overlays() -> void:
 	var modal_open: bool = _is_modal_open()
 	main_menu_overlay.visible = (_app_state == AppState.MAIN_MENU) and not modal_open
 	pause_overlay.visible = (_app_state == AppState.PAUSED) and not modal_open
-	game_over_overlay.visible = (_app_state == AppState.GAME_OVER) and not modal_open
+	game_over_overlay.visible = (_app_state == AppState.GAME_OVER) and (not _is_duel) and not modal_open
+	duel_result_overlay.visible = (_app_state == AppState.GAME_OVER) and _is_duel and not modal_open
 	leaderboard_overlay.visible = _records_open
 	how_to_overlay.visible = _how_to_open
+	duel_lobby_overlay.visible = _duel_lobby_open
 	settings_overlay.visible = _settings_open
 
 
@@ -619,10 +1025,11 @@ func _on_reset_settings_pressed() -> void:
 	_update_main_menu_ui()
 
 
+# ==================== ИГРОВОЙ ПРОЦЕСС ====================
+
 func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 	if _app_state != AppState.PLAYING or _is_modal_open():
 		return
-	# Во время действия Короны Ферзя форма закреплена за Ферзём
 	if _queen_timer > 0.0:
 		return
 	if _current_piece == new_piece:
@@ -633,6 +1040,7 @@ func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 	board_view.trigger_transform_bounce()
 	board_view.spawn_sparks(_player_cell, ChessRules.get_piece_color(_current_piece), 8)
 	_refresh_state(false)
+	_send_duel_snapshot()
 
 
 func _on_board_cell_clicked(target_cell: Vector2i) -> void:
@@ -648,7 +1056,6 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	if not is_queen_free_move:
 		_moves_since_last_coin += 1
 
-	# Если игрок сам шагнул прямо в горящий фронт идущей волны
 	if _hazard_phase == HazardPhase.WAVE_ROLLING and _wave_burning_cells.has(_player_cell):
 		if _try_consume_shield("ЩИТ!"):
 			_clear_active_wave()
@@ -658,14 +1065,12 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 			_trigger_game_over(_wave_burning_cells, "Шагнул в огненную волну!")
 			return
 
-	# Проверяем подбор артефакта на клетке (подбирается любой фигурой)
 	var picked_artifact: bool = _try_collect_artifact_at_player()
 	if not picked_artifact and _artifact != null:
 		_artifact.moves_left -= 1
 		if _artifact.moves_left <= 0:
 			_artifact = null
 
-	# Если только что подобрали Корону Ферзя — этот ход тоже не тратит заряд
 	if _queen_timer > 0.0:
 		is_queen_free_move = true
 
@@ -683,7 +1088,6 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 				_combo = 0
 			_moves_left_for_coin -= 1
 			if _moves_left_for_coin <= 0:
-				# Руна щита спасает 1 раз даже при превышении лимита 5 ходов!
 				if _try_consume_shield("ЩИТ! +5х"):
 					_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
 					_moves_since_last_coin = 0
@@ -695,13 +1099,16 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 
 	if expanded:
 		_refresh_state(false)
+		_send_duel_snapshot()
 		return
 
 	if _hazard_phase == HazardPhase.WAITING_FIRST_MOVE:
 		_spawn_next_hazard()
+		_send_duel_snapshot()
 		return
 
 	_refresh_state(true)
+	_send_duel_snapshot()
 
 
 func _try_consume_shield(popup_text: String = "ЩИТ!") -> bool:
@@ -918,6 +1325,7 @@ func _spawn_rolling_wave() -> void:
 		_active_wave.direction
 	)
 	_refresh_state(true)
+	_send_duel_snapshot()
 
 
 func _advance_rolling_wave() -> void:
@@ -932,6 +1340,7 @@ func _advance_rolling_wave() -> void:
 		_hazard_phase = HazardPhase.COOLDOWN
 		_hazard_timer = HAZARD_COOLDOWN_DURATION
 		_refresh_state(false)
+		_send_duel_snapshot()
 		return
 
 	var burning: Array[Vector2i] = _active_wave.get_step_cells(_wave_step_index)
@@ -943,11 +1352,12 @@ func _advance_rolling_wave() -> void:
 	board_view.set_wave_visuals(upcoming, next_step, burning, trail, _active_wave.direction)
 
 	if burning.has(_player_cell):
-		if _try_consume_shield():
+		if _try_consume_shield("ЩИТ!"):
 			_clear_active_wave()
 			_hazard_phase = HazardPhase.COOLDOWN
 			_hazard_timer = 0.65
 			_refresh_state(false)
+			_send_duel_snapshot()
 			return
 		_trigger_game_over(burning, "Накрыло волновой атакой!")
 		return
@@ -959,6 +1369,7 @@ func _advance_rolling_wave() -> void:
 	_hazard_timer = _active_wave.step_interval
 	danger_bar.value = float(_wave_step_index + 1) / float(maxi(_active_wave.step_count(), 1))
 	_update_timer_label()
+	_send_duel_snapshot()
 
 
 func _spawn_warning_wave() -> void:
@@ -979,6 +1390,7 @@ func _spawn_warning_wave() -> void:
 	_hazard_phase = HazardPhase.WARNING
 	_hazard_timer = _current_warning_duration
 	_refresh_state(true)
+	_send_duel_snapshot()
 
 
 func _resolve_hazard_strike() -> void:
@@ -991,6 +1403,7 @@ func _resolve_hazard_strike() -> void:
 			_hazard_phase = HazardPhase.COOLDOWN
 			_hazard_timer = 0.65
 			_refresh_state(false)
+			_send_duel_snapshot()
 			return
 		_trigger_game_over(strike_cells, "Попал под красный удар!")
 		return
@@ -1002,12 +1415,14 @@ func _resolve_hazard_strike() -> void:
 	_hazard_phase = HazardPhase.COOLDOWN
 	_hazard_timer = HAZARD_COOLDOWN_DURATION
 	_refresh_state(false)
+	_send_duel_snapshot()
 
 
 func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 	_app_state = AppState.GAME_OVER
 	_check_and_save_best_score()
-	_settings.record_run(_score, _is_blitz, _max_combo, _board_size, _coins_collected)
+	if not _is_duel:
+		_settings.record_run(_score, _is_blitz, _max_combo, _board_size, _coins_collected)
 	_sfx.play_game_over()
 	_sfx.set_music_ducked(true)
 	if _settings.screen_shake:
@@ -1015,8 +1430,14 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 	board_view.spawn_sparks(_player_cell, Color(1.0, 0.32, 0.28, 1.0), 18)
 	if not lethal_cells.is_empty():
 		board_view.flash_strike(lethal_cells, true)
-	_refresh_state(false)
 
+	if _is_duel:
+		_send_duel_snapshot()
+		_duel.send_dead(_score, reason)
+		_show_duel_result(false, reason)
+		return
+
+	_refresh_state(false)
 	var mode_tag: String = "Блиц" if _is_blitz else "Классика"
 	game_over_reason_label.text = reason
 	game_over_score_label.text = "Счёт: %d | Рекорд: %d" % [_score, _settings.best_score]
@@ -1124,6 +1545,34 @@ func _refresh_state(animate_move: bool) -> void:
 		animate_move
 	)
 	_update_hud()
+	if _is_duel:
+		_update_duel_top_bar()
+
+
+func _update_duel_top_bar() -> void:
+	var combo_s: String = "x%d" % maxi(_combo, 1)
+	var extra: String = ""
+	if _queen_timer > 0.0:
+		extra = " Ф:%.1fс" % _queen_timer
+	elif _has_shield:
+		extra = " [ЩИТ]"
+	duel_self_label.text = "ТЫ: %d (%s) Х:%d%s" % [_score, combo_s, _moves_left_for_coin, extra]
+	duel_room_label.text = "ДУЭЛЬ #%s" % _duel_room_code
+
+	duel_opp_label.text = "СОПЕРНИК: %d (x%d)" % [_opponent_score, _opponent_combo]
+	duel_opp_status_label.text = "ЖИВ" if _opponent_alive else "ВЫБЫЛ"
+	duel_opp_status_label.add_theme_color_override(
+		"font_color",
+		Color(0.35, 0.92, 0.55, 1.0) if _opponent_alive else Color(1.0, 0.35, 0.35, 1.0)
+	)
+
+	var can_act: bool = (_app_state == AppState.PLAYING) and not _is_modal_open() and _queen_timer <= 0.0
+	duel_rook_btn.text = "[%s]+" % SettingsManager.get_key_label(_settings.key_rook)
+	duel_bishop_btn.text = "[%s]×" % SettingsManager.get_key_label(_settings.key_bishop)
+	duel_knight_btn.text = "[%s]Г" % SettingsManager.get_key_label(_settings.key_knight)
+	duel_rook_btn.disabled = (not can_act) or _current_piece == ChessRules.PieceType.ROOK
+	duel_bishop_btn.disabled = (not can_act) or _current_piece == ChessRules.PieceType.BISHOP
+	duel_knight_btn.disabled = (not can_act) or _current_piece == ChessRules.PieceType.KNIGHT
 
 
 func _update_hud() -> void:

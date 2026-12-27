@@ -63,6 +63,7 @@ var _wave_trail_cells: Array[Vector2i] = []
 var _wave_direction: Vector2i = Vector2i.ZERO
 var _strike_cells: Array[Vector2i] = []
 var _is_game_over: bool = false
+var _is_interactive: bool = true
 var _hovered_cell: Vector2i = Vector2i(-1, -1)
 
 var _player_visual_pos: Vector2 = Vector2.ZERO
@@ -187,6 +188,16 @@ func _process(delta: float) -> void:
 		_banner_time = maxf(_banner_time - delta, 0.0)
 
 	# Перерисовываем каждый кадр ради живых угловых факелов, покачивания монет и бликов
+	queue_redraw()
+
+
+func set_layout(pos: Vector2, view_scale: float, interactive: bool) -> void:
+	_base_position = pos
+	position = pos
+	scale = Vector2(view_scale, view_scale)
+	_is_interactive = interactive
+	if not _is_interactive:
+		_hovered_cell = Vector2i(-1, -1)
 	queue_redraw()
 
 
@@ -430,7 +441,7 @@ func _set_strike_alpha(alpha: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_game_over:
+	if _is_game_over or not _is_interactive:
 		return
 
 	if event is InputEventMouseMotion:

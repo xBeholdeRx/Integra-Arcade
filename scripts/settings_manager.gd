@@ -19,6 +19,7 @@ var key_rook: int = KEY_1
 var key_bishop: int = KEY_2
 var key_knight: int = KEY_3
 var key_restart: int = KEY_R
+var duel_server_url: String = "ws://127.0.0.1:8765"
 
 
 func load_all() -> void:
@@ -37,6 +38,7 @@ func load_all() -> void:
 	key_bishop = int(config.get_value("controls", "key_bishop", KEY_2))
 	key_knight = int(config.get_value("controls", "key_knight", KEY_3))
 	key_restart = int(config.get_value("controls", "key_restart", KEY_R))
+	duel_server_url = String(config.get_value("network", "duel_server_url", "ws://127.0.0.1:8765"))
 
 	leaderboard.clear()
 	var lb_count: int = clampi(int(config.get_value("leaderboard", "count", 0)), 0, MAX_LEADERBOARD_ENTRIES)
@@ -59,6 +61,7 @@ func save_all() -> void:
 	config.set_value("controls", "key_bishop", key_bishop)
 	config.set_value("controls", "key_knight", key_knight)
 	config.set_value("controls", "key_restart", key_restart)
+	config.set_value("network", "duel_server_url", duel_server_url)
 
 	config.set_value("leaderboard", "count", leaderboard.size())
 	for i: int in range(leaderboard.size()):

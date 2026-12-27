@@ -15,6 +15,7 @@ mono_crash.*.json
 # Export settings and build artifacts
 export_presets.cfg
 build/
+relay_server/node_modules/
 
 # OS & Editor clutter
 .DS_Store
