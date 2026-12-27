@@ -2,7 +2,7 @@ class_name ChessRules
 extends RefCounted
 
 ## Правила шахматных фигур на квадратной доске 7x7.
-## Этот скрипт отвечает ТОЛЬКО за математику ходов (без графики и UI).
+## Этот скрипт отвечает ТОЛЬКО за математику ходов и метаданные фигур.
 
 const BOARD_SIZE: int = 7
 
@@ -11,6 +11,12 @@ enum PieceType {
 	BISHOP,
 	KNIGHT,
 }
+
+const ALL_PIECES: Array[PieceType] = [
+	PieceType.ROOK,
+	PieceType.BISHOP,
+	PieceType.KNIGHT,
+]
 
 const ROOK_DIRECTIONS: Array[Vector2i] = [
 	Vector2i(1, 0),
@@ -51,6 +57,17 @@ static func get_piece_name(piece: PieceType) -> String:
 		PieceType.KNIGHT:
 			return "Конь"
 	return "Фигура"
+
+
+static func get_piece_color(piece: PieceType) -> Color:
+	match piece:
+		PieceType.ROOK:
+			return Color(0.24, 0.72, 1.0, 1.0)
+		PieceType.BISHOP:
+			return Color(0.28, 0.90, 0.50, 1.0)
+		PieceType.KNIGHT:
+			return Color(0.84, 0.42, 1.0, 1.0)
+	return Color.WHITE
 
 
 static func get_valid_moves(

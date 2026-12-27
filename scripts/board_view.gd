@@ -1,8 +1,8 @@
 class_name BoardView
 extends Node2D
 
-## Отвечает за отрисовку доски 7x7, монет, опасных зон с визуальным таймером,
-## вспышек ударов, фигуры игрока и обработку кликов мыши.
+## Отвечает за отрисовку доски 7x7, каменных стен, цветных монет,
+## опасных зон с таймером, вспышек ударов, всплывающих очков и фигуры игрока.
 
 signal cell_clicked(cell: Vector2i)
 
@@ -12,26 +12,29 @@ const BOARD_PIXEL_SIZE: int = ChessRules.BOARD_SIZE * TILE_SIZE
 const COLOR_BORDER: Color = Color(0.22, 0.25, 0.33, 1.0)
 const COLOR_TILE_LIGHT: Color = Color(0.18, 0.21, 0.28, 1.0)
 const COLOR_TILE_DARK: Color = Color(0.13, 0.15, 0.21, 1.0)
-const COLOR_MOVE_FILL: Color = Color(0.20, 0.78, 0.65, 0.24)
+const COLOR_WALL_BASE: Color = Color(0.08, 0.09, 0.13, 1.0)
+const COLOR_WALL_BODY: Color = Color(0.30, 0.34, 0.43, 1.0)
+const COLOR_WALL_TOP: Color = Color(0.42, 0.47, 0.58, 1.0)
+const COLOR_WALL_EDGE: Color = Color(0.56, 0.62, 0.74, 1.0)
+const COLOR_MOVE_FILL: Color = Color(0.20, 0.78, 0.65, 0.22)
 const COLOR_MOVE_DOT: Color = Color(0.32, 0.92, 0.78, 0.85)
 const COLOR_MOVE_DANGER_DOT: Color = Color(1.0, 0.62, 0.35, 0.95)
-const COLOR_COIN_TARGET: Color = Color(1.0, 0.84, 0.25, 0.42)
+const COLOR_COIN_TARGET: Color = Color(1.0, 0.88, 0.35, 0.36)
 const COLOR_WARNING_BG: Color = Color(0.95, 0.18, 0.22, 0.18)
 const COLOR_WARNING_CHARGE: Color = Color(0.98, 0.24, 0.24, 0.48)
 const COLOR_WARNING_BORDER: Color = Color(1.0, 0.34, 0.32, 0.92)
 const COLOR_STRIKE_FILL: Color = Color(1.0, 0.28, 0.22, 0.80)
 const COLOR_STRIKE_CORE: Color = Color(1.0, 0.88, 0.75, 0.88)
 const COLOR_HOVER_BORDER: Color = Color(0.95, 0.96, 1.0, 0.65)
-const COLOR_COIN_OUTER: Color = Color(0.98, 0.78, 0.18, 1.0)
-const COLOR_COIN_INNER: Color = Color(1.0, 0.93, 0.55, 1.0)
+const COLOR_COIN_CORE: Color = Color(1.0, 0.96, 0.72, 1.0)
 const COLOR_PLAYER_BASE: Color = Color(0.95, 0.97, 1.0, 1.0)
-const COLOR_PLAYER_OUTLINE: Color = Color(0.15, 0.55, 0.95, 1.0)
 const COLOR_PLAYER_DEAD: Color = Color(1.0, 0.35, 0.35, 1.0)
 
 var _player_cell: Vector2i = Vector2i(3, 3)
 var _player_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _valid_moves: Array[Vector2i] = []
-var _coin_cells: Array[Vector2i] = []
+var _wall_cells: Array[Vector2i] = []
+var _coins: Array[CoinData] = []
 var _warning_cells: Array[Vector2i] = []
 var _warning_progress: float = 0.0
 var _strike_cells: Array[Vector2i] = []
@@ -42,6 +45,7 @@ var _player_visual_pos: Vector2 = Vector2.ZERO
 var _move_tween: Tween
 var _strike_alpha: float = 0.0
 var _strike_tween: Tween
+var _popups: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -49,11 +53,28 @@ func _ready() -> void:
 	queue_redraw()
 
 
+func _process(delta: float) -> void:
+	if _popups.is_empty():
+		return
+
+	var i: int = _popups.size() - 1
+	while i >= 0:
+		var popup: Dictionary = _popups[i]
+		popup["life"] = float(popup["life"]) - delta
+		popup["pos"] = (popup["pos"] as Vector2) + Vector2(0.0, -30.0 * delta)
+		if float(popup["life"]) <= 0.0:
+			_popups.remove_at(i)
+		i -= 1
+
+	queue_redraw()
+
+
 func set_board_state(
 	player_cell: Vector2i,
 	player_piece: ChessRules.PieceType,
 	valid_moves: Array[Vector2i],
-	coin_cells: Array[Vector2i],
+	wall_cells: Array[Vector2i],
+	coins: Array[CoinData],
 	warning_cells: Array[Vector2i],
 	warning_progress: float,
 	is_game_over: bool,
@@ -63,7 +84,8 @@ func set_board_state(
 	_player_cell = player_cell
 	_player_piece = player_piece
 	_valid_moves = valid_moves.duplicate()
-	_coin_cells = coin_cells.duplicate()
+	_wall_cells = wall_cells.duplicate()
+	_coins = coins.duplicate()
 	_warning_cells = warning_cells.duplicate()
 	_warning_progress = clampf(warning_progress, 0.0, 1.0)
 	_is_game_over = is_game_over
@@ -87,6 +109,22 @@ func set_board_state(
 
 func set_warning_progress(progress: float) -> void:
 	_warning_progress = clampf(progress, 0.0, 1.0)
+	queue_redraw()
+
+
+func spawn_score_popup(cell: Vector2i, text: String, color: Color) -> void:
+	_popups.append({
+		"pos": grid_to_local_center(cell) + Vector2(0.0, -10.0),
+		"text": text,
+		"color": color,
+		"life": 0.65,
+		"max_life": 0.65,
+	})
+	queue_redraw()
+
+
+func clear_popups() -> void:
+	_popups.clear()
 	queue_redraw()
 
 
@@ -135,6 +173,13 @@ func local_to_grid(local_pos: Vector2) -> Vector2i:
 	)
 
 
+func _has_coin_at(cell: Vector2i) -> bool:
+	for coin: CoinData in _coins:
+		if coin.cell == cell:
+			return true
+	return false
+
+
 func _set_player_visual_pos(pos: Vector2) -> void:
 	_player_visual_pos = pos
 	queue_redraw()
@@ -175,6 +220,10 @@ func _draw() -> void:
 			var tile_color: Color = COLOR_TILE_LIGHT if (x + y) % 2 == 0 else COLOR_TILE_DARK
 			draw_rect(tile_rect, tile_color, true)
 
+	# Каменные блоки (стены)
+	for wall_cell: Vector2i in _wall_cells:
+		_draw_wall(wall_cell)
+
 	# Опасные клетки с визуальной «зарядкой» из центра к краям (0.0 -> 1.0 за 1.5 сек)
 	var border_width: float = 2.0 if _warning_progress < 0.75 else 3.0
 	var inner_max: float = float(TILE_SIZE - 4)
@@ -208,7 +257,7 @@ func _draw() -> void:
 				TILE_SIZE - 4,
 				TILE_SIZE - 4
 			)
-			var has_coin: bool = _coin_cells.has(move_cell)
+			var has_coin: bool = _has_coin_at(move_cell)
 			var is_warning: bool = _warning_cells.has(move_cell)
 			if not is_warning:
 				draw_rect(move_rect, COLOR_COIN_TARGET if has_coin else COLOR_MOVE_FILL, true)
@@ -246,8 +295,8 @@ func _draw() -> void:
 			draw_rect(outer_rect, strike_fill, true)
 			draw_rect(inner_rect, strike_core, true)
 
-	# Подсветка клетки под курсором
-	if not _is_game_over and ChessRules.is_inside_board(_hovered_cell):
+	# Подсветка клетки под курсором (если не стена)
+	if not _is_game_over and ChessRules.is_inside_board(_hovered_cell) and not _wall_cells.has(_hovered_cell):
 		var hover_rect: Rect2 = Rect2(
 			_hovered_cell.x * TILE_SIZE + 1,
 			_hovered_cell.y * TILE_SIZE + 1,
@@ -256,22 +305,77 @@ func _draw() -> void:
 		)
 		draw_rect(hover_rect, COLOR_HOVER_BORDER, false, 2.0)
 
-	# Монеты
-	for coin_cell: Vector2i in _coin_cells:
-		_draw_coin(grid_to_local_center(coin_cell))
+	# Цветные бонусные монеты
+	for coin: CoinData in _coins:
+		_draw_coin(coin)
 
 	# Фигура игрока
 	_draw_player_piece(_player_visual_pos, _player_piece)
 
+	# Всплывающие очки (+10 / +30!)
+	var font: Font = ThemeDB.fallback_font
+	for popup: Dictionary in _popups:
+		var life_ratio: float = clampf(float(popup["life"]) / float(popup["max_life"]), 0.0, 1.0)
+		var base_color: Color = popup["color"] as Color
+		var text_color: Color = Color(base_color.r, base_color.g, base_color.b, life_ratio)
+		var shadow_color: Color = Color(0.0, 0.0, 0.0, life_ratio * 0.8)
+		var pos: Vector2 = popup["pos"] as Vector2
+		var label_text: String = String(popup["text"])
+		draw_string(font, pos + Vector2(-18.0, 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 36.0, 13, shadow_color)
+		draw_string(font, pos + Vector2(-19.0, 0.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 36.0, 13, text_color)
 
-func _draw_coin(center: Vector2) -> void:
-	draw_rect(Rect2(center.x - 8, center.y - 8, 16, 16), COLOR_COIN_OUTER, true)
-	draw_rect(Rect2(center.x - 5, center.y - 5, 10, 10), COLOR_COIN_INNER, true)
-	draw_rect(Rect2(center.x - 2, center.y - 4, 4, 8), COLOR_COIN_OUTER, true)
+
+func _draw_wall(cell: Vector2i) -> void:
+	var x: float = float(cell.x * TILE_SIZE)
+	var y: float = float(cell.y * TILE_SIZE)
+	draw_rect(Rect2(x + 2.0, y + 2.0, TILE_SIZE - 4.0, TILE_SIZE - 4.0), COLOR_WALL_BASE, true)
+	draw_rect(Rect2(x + 4.0, y + 4.0, TILE_SIZE - 8.0, TILE_SIZE - 8.0), COLOR_WALL_BODY, true)
+	draw_rect(Rect2(x + 6.0, y + 5.0, TILE_SIZE - 12.0, TILE_SIZE - 16.0), COLOR_WALL_TOP, true)
+	draw_line(
+		Vector2(x + 6.0, y + 5.0),
+		Vector2(x + TILE_SIZE - 6.0, y + 5.0),
+		COLOR_WALL_EDGE,
+		2.0
+	)
+	# Декоративная линия каменной кладки
+	draw_line(
+		Vector2(x + 8.0, y + 20.0),
+		Vector2(x + TILE_SIZE - 8.0, y + 20.0),
+		COLOR_WALL_BASE,
+		1.5
+	)
+
+
+func _draw_coin(coin: CoinData) -> void:
+	var center: Vector2 = grid_to_local_center(coin.cell)
+	var piece_color: Color = ChessRules.get_piece_color(coin.target_piece)
+
+	# Лёгкое сияние, если игрок уже в подходящей форме (+30!)
+	if coin.target_piece == _player_piece and not _is_game_over:
+		var halo: Color = Color(piece_color.r, piece_color.g, piece_color.b, 0.35)
+		draw_rect(Rect2(center.x - 13.0, center.y - 13.0, 26.0, 26.0), halo, true)
+
+	draw_rect(Rect2(center.x - 10.0, center.y - 10.0, 20.0, 20.0), piece_color, true)
+	draw_rect(Rect2(center.x - 7.0, center.y - 7.0, 14.0, 14.0), COLOR_COIN_CORE, true)
+
+	# Мини-значок фигуры внутри монеты для мгновенного чтения
+	match coin.target_piece:
+		ChessRules.PieceType.ROOK:
+			# Плюсик (прямые линии Ладьи)
+			draw_rect(Rect2(center.x - 5.0, center.y - 1.5, 10.0, 3.0), piece_color, true)
+			draw_rect(Rect2(center.x - 1.5, center.y - 5.0, 3.0, 10.0), piece_color, true)
+		ChessRules.PieceType.BISHOP:
+			# Диагональный крест X (линии Слона)
+			draw_line(center + Vector2(-4.0, -4.0), center + Vector2(4.0, 4.0), piece_color, 2.2)
+			draw_line(center + Vector2(4.0, -4.0), center + Vector2(-4.0, 4.0), piece_color, 2.2)
+		ChessRules.PieceType.KNIGHT:
+			# Буква «Г» (прыжок Коня)
+			draw_rect(Rect2(center.x - 4.0, center.y - 5.0, 3.0, 10.0), piece_color, true)
+			draw_rect(Rect2(center.x - 4.0, center.y - 5.0, 8.0, 3.0), piece_color, true)
 
 
 func _draw_player_piece(center: Vector2, piece: ChessRules.PieceType) -> void:
-	var outline_color: Color = COLOR_PLAYER_DEAD if _is_game_over else COLOR_PLAYER_OUTLINE
+	var outline_color: Color = COLOR_PLAYER_DEAD if _is_game_over else ChessRules.get_piece_color(piece)
 
 	# Подставка-основание фигуры
 	draw_rect(Rect2(center.x - 13, center.y + 8, 26, 6), outline_color, true)

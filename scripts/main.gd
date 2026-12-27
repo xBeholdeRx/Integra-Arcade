@@ -1,12 +1,14 @@
 extends Node2D
 
 ## Главный контроллер игры (дирижёр).
-## Реалтайм-аркада: свободное переключение фигур, красные зоны бьют по таймеру 1.5 сек,
-## сбор монет, экран Game Over и сохранение рекорда.
+## Реалтайм-аркада: каменные стены, цветные монеты (+30 за свою фигуру / +10 за чужую),
+## атаки с таймером 1.5 сек (включая «Крест Ладьи»), Game Over и сохранение рекорда.
 
 const START_CELL: Vector2i = Vector2i(3, 3)
+const WALL_COUNT: int = 6
 const TARGET_COIN_COUNT: int = 2
-const POINTS_PER_COIN: int = 10
+const POINTS_BASE_COIN: int = 10
+const POINTS_MATCH_COIN: int = 30
 const HAZARD_WARNING_DURATION: float = 1.5
 const HAZARD_COOLDOWN_DURATION: float = 0.45
 const SAVE_PATH: String = "user://save_data.cfg"
@@ -36,7 +38,8 @@ enum HazardPhase {
 var _player_cell: Vector2i = START_CELL
 var _current_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _valid_moves: Array[Vector2i] = []
-var _coin_cells: Array[Vector2i] = []
+var _wall_cells: Array[Vector2i] = []
+var _coins: Array[CoinData] = []
 var _warning_cells: Array[Vector2i] = []
 var _score: int = 0
 var _best_score: int = 0
@@ -52,6 +55,7 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 func _ready() -> void:
 	_rng.randomize()
 	_load_best_score()
+	_style_form_buttons()
 
 	board_view.cell_clicked.connect(_on_board_cell_clicked)
 	rook_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.ROOK))
@@ -100,6 +104,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				_start_new_run()
 
 
+func _style_form_buttons() -> void:
+	_style_form_button(rook_button, ChessRules.PieceType.ROOK)
+	_style_form_button(bishop_button, ChessRules.PieceType.BISHOP)
+	_style_form_button(knight_button, ChessRules.PieceType.KNIGHT)
+
+
+func _style_form_button(btn: Button, piece: ChessRules.PieceType) -> void:
+	var col: Color = ChessRules.get_piece_color(piece)
+	btn.add_theme_color_override("font_color", col)
+	btn.add_theme_color_override("font_hover_color", col.lightened(0.2))
+	btn.add_theme_color_override("font_disabled_color", col.lightened(0.35))
+
+
 func _start_new_run() -> void:
 	_player_cell = START_CELL
 	_current_piece = ChessRules.PieceType.ROOK
@@ -109,16 +126,49 @@ func _start_new_run() -> void:
 	_is_game_over = false
 	_hazard_phase = HazardPhase.WAITING_FIRST_MOVE
 	_hazard_timer = 0.0
-	_coin_cells.clear()
+	_coins.clear()
 	_warning_cells.clear()
 
 	board_view.clear_strike()
+	board_view.clear_popups()
 	game_over_overlay.visible = false
 
+	_generate_walls()
 	for _i: int in range(TARGET_COIN_COUNT):
 		_spawn_coin()
 
 	_refresh_state(false)
+
+
+func _generate_walls() -> void:
+	_wall_cells.clear()
+	var candidates: Array[Vector2i] = []
+	for y: int in range(ChessRules.BOARD_SIZE):
+		for x: int in range(ChessRules.BOARD_SIZE):
+			var cell: Vector2i = Vector2i(x, y)
+			if cell != START_CELL:
+				candidates.append(cell)
+
+	# Перемешиваем кандидатов и ставим 6 колонн так, чтобы они не соприкасались
+	# (гарантирует отсутствие «карманов» и закрытых ловушек на карте).
+	for i: int in range(candidates.size() - 1, 0, -1):
+		var j: int = _rng.randi_range(0, i)
+		var tmp: Vector2i = candidates[i]
+		candidates[i] = candidates[j]
+		candidates[j] = tmp
+
+	for cell: Vector2i in candidates:
+		if _wall_cells.size() >= WALL_COUNT:
+			break
+		if _is_spaced_from_walls(cell):
+			_wall_cells.append(cell)
+
+
+func _is_spaced_from_walls(candidate: Vector2i) -> bool:
+	for existing: Vector2i in _wall_cells:
+		if absi(candidate.x - existing.x) <= 1 and absi(candidate.y - existing.y) <= 1:
+			return false
+	return true
 
 
 func _switch_piece(new_piece: ChessRules.PieceType) -> void:
@@ -140,11 +190,23 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	_player_cell = target_cell
 	_moves_count += 1
 
-	# Подбор монеты
-	var coin_index: int = _coin_cells.find(_player_cell)
+	# Подбор монеты: +30 если совпала фигура, +10 если взята другой фигурой
+	var coin_index: int = _find_coin_index(_player_cell)
 	if coin_index != -1:
-		_coin_cells.remove_at(coin_index)
-		_score += POINTS_PER_COIN
+		var collected: CoinData = _coins[coin_index]
+		_coins.remove_at(coin_index)
+		var is_match: bool = collected.target_piece == _current_piece
+		var gained: int = POINTS_MATCH_COIN if is_match else POINTS_BASE_COIN
+		_score += gained
+
+		var popup_text: String = "+%d!" % gained if is_match else "+%d" % gained
+		var popup_color: Color = (
+			ChessRules.get_piece_color(collected.target_piece)
+			if is_match
+			else Color(0.85, 0.88, 0.94, 1.0)
+		)
+		board_view.spawn_score_popup(_player_cell, popup_text, popup_color)
+
 		_check_and_save_best_score()
 		_spawn_coin()
 
@@ -156,8 +218,21 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	_refresh_state(true)
 
 
+func _find_coin_index(cell: Vector2i) -> int:
+	for i: int in range(_coins.size()):
+		if _coins[i].cell == cell:
+			return i
+	return -1
+
+
 func _spawn_warning_wave() -> void:
-	_warning_cells = HazardDirector.generate_warnings(_rng, _player_cell, _score)
+	_warning_cells = HazardDirector.generate_warnings(
+		_rng,
+		_player_cell,
+		_current_piece,
+		_wall_cells,
+		_score
+	)
 	_hazard_phase = HazardPhase.WARNING
 	_hazard_timer = HAZARD_WARNING_DURATION
 	_refresh_state(true)
@@ -193,15 +268,34 @@ func _spawn_coin() -> void:
 	for y: int in range(ChessRules.BOARD_SIZE):
 		for x: int in range(ChessRules.BOARD_SIZE):
 			var cell: Vector2i = Vector2i(x, y)
-			if cell == _player_cell or _coin_cells.has(cell):
+			if cell == _player_cell or _wall_cells.has(cell) or _find_coin_index(cell) != -1:
 				continue
 			free_cells.append(cell)
 
 	if free_cells.is_empty():
 		return
 
-	var chosen_index: int = _rng.randi_range(0, free_cells.size() - 1)
-	_coin_cells.append(free_cells[chosen_index])
+	var chosen_cell: Vector2i = free_cells[_rng.randi_range(0, free_cells.size() - 1)]
+	var chosen_piece: ChessRules.PieceType = _pick_coin_piece()
+	_coins.append(CoinData.new(chosen_cell, chosen_piece))
+
+
+func _pick_coin_piece() -> ChessRules.PieceType:
+	# Стараемся давать разные типы монет на доске, чтобы стимулировать смену фигур
+	var available: Array[ChessRules.PieceType] = []
+	for piece: ChessRules.PieceType in ChessRules.ALL_PIECES:
+		var already_present: bool = false
+		for coin: CoinData in _coins:
+			if coin.target_piece == piece:
+				already_present = true
+				break
+		if not already_present:
+			available.append(piece)
+
+	if not available.is_empty():
+		return available[_rng.randi_range(0, available.size() - 1)]
+
+	return ChessRules.ALL_PIECES[_rng.randi_range(0, ChessRules.ALL_PIECES.size() - 1)]
 
 
 func _get_warning_progress() -> float:
@@ -211,12 +305,13 @@ func _get_warning_progress() -> float:
 
 
 func _refresh_state(animate_move: bool) -> void:
-	_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece)
+	_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _wall_cells)
 	board_view.set_board_state(
 		_player_cell,
 		_current_piece,
 		_valid_moves,
-		_coin_cells,
+		_wall_cells,
+		_coins,
 		_warning_cells,
 		_get_warning_progress(),
 		_is_game_over,
@@ -230,6 +325,7 @@ func _update_hud() -> void:
 	best_label.text = "Рекорд: %d" % _best_score
 	moves_label.text = "Ходы: %d" % _moves_count
 	form_label.text = "Форма: %s" % ChessRules.get_piece_name(_current_piece)
+	form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(_current_piece))
 	_update_timer_label()
 
 	rook_button.disabled = _is_game_over or _current_piece == ChessRules.PieceType.ROOK

@@ -85,17 +85,17 @@ theme_override_constants/separation = 4
 [node name="RookButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
 layout_mode = 2
 focus_mode = 0
-text = "[1] Ладья (прямые)"
+text = "[1] Ладья (+) — прямые"
 
 [node name="BishopButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
 layout_mode = 2
 focus_mode = 0
-text = "[2] Слон (диагонали)"
+text = "[2] Слон (×) — диагонали"
 
 [node name="KnightButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
 layout_mode = 2
 focus_mode = 0
-text = "[3] Конь (буквой Г)"
+text = "[3] Конь (Г) — через стены"
 
 [node name="RestartButton" type="Button" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
@@ -105,8 +105,8 @@ text = "[R] Заново"
 [node name="HintLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 10
-text = "Красная зона бьёт через 1.5 сек!
-Меняй фигуры свободно (1 / 2 / 3)."
+text = "Цвет монеты = форма (+30 вместо +10)!
+Конь перепрыгивает каменные блоки."
 autowrap_mode = 3
 
 [node name="GameOverOverlay" type="Control" parent="."]
