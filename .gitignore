@@ -1,0 +1,27 @@
+# Godot 4+ specific ignores
+.godot/
+
+# Godot-specific ignores
+*.translation
+
+# Imported textures and samples (regenerated automatically by Godot)
+.import/
+
+# Mono / .NET (if ever generated)
+.mono/
+data_*/
+mono_crash.*.json
+
+# Export settings (may contain keys/secrets)
+export_presets.cfg
+
+# OS & Editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak
+*.swp
+*~
+.vscode/
+.idea/
