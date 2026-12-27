@@ -2,13 +2,12 @@ extends Node2D
 
 ## Главный контроллер игры (дирижёр).
 ## Реалтайм-аркада с расширением арены (7x7 -> 8x8 -> 9x9 -> 10x10 на 250 / 750 / 1500 очках),
-## сменой паттерна стен, строгими цветными монетами, лимитом 5 ходов и 1.5с таймером атак.
+## сменой паттерна стен, строгими цветными монетами, лимитом 5 ходов и ускоряющимся таймером атак (2.2с -> 1.5с).
 
 const START_CELL: Vector2i = Vector2i(3, 3)
 const TARGET_COIN_COUNT: int = 2
 const POINTS_PER_COIN: int = 10
 const MAX_MOVES_WITHOUT_COIN: int = 5
-const HAZARD_WARNING_DURATION: float = 1.5
 const HAZARD_COOLDOWN_DURATION: float = 0.45
 const EXPANSION_BREATHER_DURATION: float = 1.2
 const SAVE_PATH: String = "user://save_data.cfg"
@@ -54,6 +53,7 @@ var _is_game_over: bool = false
 
 var _hazard_phase: HazardPhase = HazardPhase.WAITING_FIRST_MOVE
 var _hazard_timer: float = 0.0
+var _current_warning_duration: float = HazardDirector.BASE_WARNING_DURATION
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
@@ -88,8 +88,7 @@ func _process(delta: float) -> void:
 			if _hazard_timer <= 0.0:
 				_resolve_hazard_strike()
 			else:
-				var progress: float = 1.0 - (_hazard_timer / HAZARD_WARNING_DURATION)
-				board_view.set_warning_progress(progress)
+				board_view.set_warning_progress(_get_warning_progress())
 				_update_timer_label()
 
 
@@ -134,6 +133,7 @@ func _start_new_run() -> void:
 	_is_game_over = false
 	_hazard_phase = HazardPhase.WAITING_FIRST_MOVE
 	_hazard_timer = 0.0
+	_current_warning_duration = HazardDirector.BASE_WARNING_DURATION
 	_coins.clear()
 	_warning_cells.clear()
 
@@ -263,8 +263,9 @@ func _spawn_warning_wave() -> void:
 		_score,
 		_board_size
 	)
+	_current_warning_duration = HazardDirector.get_warning_duration(_score)
 	_hazard_phase = HazardPhase.WARNING
-	_hazard_timer = HAZARD_WARNING_DURATION
+	_hazard_timer = _current_warning_duration
 	_refresh_state(true)
 
 
@@ -344,9 +345,9 @@ func _pick_coin_piece() -> ChessRules.PieceType:
 
 
 func _get_warning_progress() -> float:
-	if _hazard_phase != HazardPhase.WARNING:
+	if _hazard_phase != HazardPhase.WARNING or _current_warning_duration <= 0.0:
 		return 0.0
-	return clampf(1.0 - (_hazard_timer / HAZARD_WARNING_DURATION), 0.0, 1.0)
+	return clampf(1.0 - (_hazard_timer / _current_warning_duration), 0.0, 1.0)
 
 
 func _refresh_state(animate_move: bool) -> void:
