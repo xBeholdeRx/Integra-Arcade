@@ -49,9 +49,18 @@ var _hovered_cell: Vector2i = Vector2i(-1, -1)
 
 var _player_visual_pos: Vector2 = Vector2.ZERO
 var _move_tween: Tween
+var _piece_scale: float = 1.0
+var _bounce_tween: Tween
 var _strike_alpha: float = 0.0
 var _strike_tween: Tween
 var _popups: Array[Dictionary] = []
+var _sparks: Array[Dictionary] = []
+
+var _base_position: Vector2 = Vector2.ZERO
+var _shake_time: float = 0.0
+var _shake_duration: float = 0.0
+var _shake_intensity: float = 0.0
+var _shake_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 var _banner_title: String = ""
 var _banner_subtitle: String = ""
@@ -60,12 +69,40 @@ var _banner_duration: float = 1.5
 
 
 func _ready() -> void:
+	_base_position = position
+	_shake_rng.randomize()
 	_player_visual_pos = grid_to_local_center(_player_cell)
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
 	var needs_redraw: bool = false
+
+	if _shake_time > 0.0:
+		_shake_time = maxf(_shake_time - delta, 0.0)
+		if _shake_time <= 0.0:
+			position = _base_position
+		else:
+			var ratio: float = _shake_time / maxf(_shake_duration, 0.001)
+			var mag: float = _shake_intensity * ratio
+			position = _base_position + Vector2(
+				roundf(_shake_rng.randf_range(-mag, mag)),
+				roundf(_shake_rng.randf_range(-mag, mag))
+			)
+
+	if not _sparks.is_empty():
+		var si: int = _sparks.size() - 1
+		while si >= 0:
+			var sp: Dictionary = _sparks[si]
+			sp["life"] = float(sp["life"]) - delta
+			var vel: Vector2 = sp["vel"] as Vector2
+			vel.y += 140.0 * delta
+			sp["vel"] = vel
+			sp["pos"] = (sp["pos"] as Vector2) + vel * delta
+			if float(sp["life"]) <= 0.0:
+				_sparks.remove_at(si)
+			si -= 1
+		needs_redraw = true
 
 	if not _popups.is_empty():
 		var i: int = _popups.size() - 1
@@ -160,6 +197,48 @@ func spawn_score_popup(cell: Vector2i, text: String, color: Color) -> void:
 
 func clear_popups() -> void:
 	_popups.clear()
+	_sparks.clear()
+	_shake_time = 0.0
+	position = _base_position
+	queue_redraw()
+
+
+func trigger_shake(intensity: float, duration: float) -> void:
+	_shake_intensity = intensity
+	_shake_duration = duration
+	_shake_time = duration
+
+
+func trigger_transform_bounce() -> void:
+	if _bounce_tween != null and _bounce_tween.is_running():
+		_bounce_tween.kill()
+	_piece_scale = 1.28
+	queue_redraw()
+	_bounce_tween = create_tween()
+	_bounce_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_bounce_tween.tween_method(_set_piece_scale, 1.28, 1.0, 0.14)
+
+
+func spawn_sparks(cell: Vector2i, color: Color, count: int = 12) -> void:
+	var origin: Vector2 = grid_to_local_center(cell)
+	for _i: int in range(count):
+		var angle: float = _shake_rng.randf_range(0.0, TAU)
+		var speed: float = _shake_rng.randf_range(35.0, 105.0)
+		var life: float = _shake_rng.randf_range(0.24, 0.48)
+		var spark_col: Color = color.lightened(_shake_rng.randf_range(0.0, 0.35))
+		_sparks.append({
+			"pos": origin,
+			"vel": Vector2(cos(angle) * speed, sin(angle) * speed - 22.0),
+			"color": spark_col,
+			"size": _shake_rng.randf_range(2.0, 4.0),
+			"life": life,
+			"max_life": life,
+		})
+	queue_redraw()
+
+
+func _set_piece_scale(val: float) -> void:
+	_piece_scale = val
 	queue_redraw()
 
 
@@ -353,7 +432,16 @@ func _draw() -> void:
 		_draw_coin(coin, scale_factor)
 
 	# Фигура игрока
-	_draw_player_piece(_player_visual_pos, _player_piece, scale_factor)
+	_draw_player_piece(_player_visual_pos, _player_piece, scale_factor * _piece_scale)
+
+	# Пиксельные искры-частицы
+	for sp: Dictionary in _sparks:
+		var sp_ratio: float = clampf(float(sp["life"]) / float(sp["max_life"]), 0.0, 1.0)
+		var sp_col: Color = sp["color"] as Color
+		var draw_col: Color = Color(sp_col.r, sp_col.g, sp_col.b, sp_ratio)
+		var sp_pos: Vector2 = sp["pos"] as Vector2
+		var sp_size: float = float(sp["size"])
+		draw_rect(Rect2(sp_pos.x - sp_size * 0.5, sp_pos.y - sp_size * 0.5, sp_size, sp_size), draw_col, true)
 
 	# Всплывающие очки
 	var font: Font = ThemeDB.fallback_font

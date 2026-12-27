@@ -74,6 +74,7 @@ enum HazardPhase {
 @onready var settings_back_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/BottomRow/BackSettingsButton
 
 var _settings: SettingsManager = SettingsManager.new()
+var _sfx: SfxPlayer
 var _app_state: AppState = AppState.MAIN_MENU
 var _settings_open: bool = false
 var _rebinding_action: String = ""
@@ -101,6 +102,11 @@ func _ready() -> void:
 	_rng.randomize()
 	_settings.load_all()
 	_settings.apply_display_settings()
+
+	_sfx = SfxPlayer.new()
+	add_child(_sfx)
+	_sfx.apply_settings(_settings)
+
 	_style_form_buttons()
 	_connect_signals()
 
@@ -290,6 +296,7 @@ func _resume_game() -> void:
 
 
 func _open_settings() -> void:
+	_sfx.play_ui_click()
 	_settings_open = true
 	_rebinding_action = ""
 	_sync_settings_ui()
@@ -297,9 +304,11 @@ func _open_settings() -> void:
 
 
 func _close_settings() -> void:
+	_sfx.play_ui_click()
 	_settings_open = false
 	_rebinding_action = ""
 	_settings.save_all()
+	_sfx.apply_settings(_settings)
 	_update_overlays()
 	_update_main_menu_ui()
 	_update_hud()
@@ -348,28 +357,36 @@ func _begin_rebind(action_name: String) -> void:
 func _on_volume_changed(val: float) -> void:
 	_settings.sfx_volume = clampf(val / 100.0, 0.0, 1.0)
 	volume_label.text = "Громкость SFX: %d%%" % roundi(val)
+	_sfx.apply_settings(_settings)
+	_sfx.play_ui_click()
 	_settings.save_all()
 
 
 func _on_mute_toggled(toggled_on: bool) -> void:
 	_settings.sfx_muted = toggled_on
+	_sfx.apply_settings(_settings)
+	_sfx.play_ui_click()
 	_settings.save_all()
 
 
 func _on_shake_toggled(toggled_on: bool) -> void:
 	_settings.screen_shake = toggled_on
+	_sfx.play_ui_click()
 	_settings.save_all()
 
 
 func _on_fullscreen_toggled(toggled_on: bool) -> void:
 	_settings.fullscreen = toggled_on
 	_settings.apply_display_settings()
+	_sfx.play_ui_click()
 	_settings.save_all()
 
 
 func _on_reset_settings_pressed() -> void:
 	_rebinding_action = ""
 	_settings.reset_settings_to_defaults()
+	_sfx.apply_settings(_settings)
+	_sfx.play_ui_click()
 	_sync_settings_ui()
 	_update_hud()
 	_update_main_menu_ui()
@@ -382,6 +399,9 @@ func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 		return
 
 	_current_piece = new_piece
+	_sfx.play_shift(_current_piece)
+	board_view.trigger_transform_bounce()
+	board_view.spawn_sparks(_player_cell, ChessRules.get_piece_color(_current_piece), 8)
 	_refresh_state(false)
 
 
@@ -399,6 +419,7 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
 		expanded = _check_arena_expansion()
 	else:
+		_sfx.play_move()
 		_moves_left_for_coin -= 1
 		if _moves_left_for_coin <= 0:
 			_warning_cells.clear()
@@ -427,10 +448,13 @@ func _try_collect_coin_at_player() -> bool:
 
 	_coins.remove_at(coin_index)
 	_score += POINTS_PER_COIN
+	var coin_color: Color = ChessRules.get_piece_color(coin.target_piece)
+	_sfx.play_coin()
+	board_view.spawn_sparks(_player_cell, coin_color, 14)
 	board_view.spawn_score_popup(
 		_player_cell,
 		"+%d" % POINTS_PER_COIN,
-		ChessRules.get_piece_color(coin.target_piece)
+		coin_color
 	)
 	_check_and_save_best_score()
 	_spawn_coin()
@@ -476,6 +500,9 @@ func _check_arena_expansion() -> bool:
 	_hazard_phase = HazardPhase.COOLDOWN
 	_hazard_timer = EXPANSION_BREATHER_DURATION
 
+	_sfx.play_expand()
+	if _settings.screen_shake:
+		board_view.trigger_shake(4.0, 0.22)
 	board_view.show_arena_banner(
 		"АРЕНА %dx%d!" % [_board_size, _board_size],
 		ArenaPatterns.get_stage_name(_arena_stage)
@@ -516,6 +543,9 @@ func _resolve_hazard_strike() -> void:
 		_trigger_game_over(strike_cells, "Попал под красный удар!")
 		return
 
+	_sfx.play_strike()
+	if _settings.screen_shake:
+		board_view.trigger_shake(4.5, 0.18)
 	board_view.flash_strike(strike_cells, false)
 	_hazard_phase = HazardPhase.COOLDOWN
 	_hazard_timer = HAZARD_COOLDOWN_DURATION
@@ -525,6 +555,10 @@ func _resolve_hazard_strike() -> void:
 func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 	_app_state = AppState.GAME_OVER
 	_check_and_save_best_score()
+	_sfx.play_game_over()
+	if _settings.screen_shake:
+		board_view.trigger_shake(8.5, 0.30)
+	board_view.spawn_sparks(_player_cell, Color(1.0, 0.32, 0.28, 1.0), 18)
 	if not lethal_cells.is_empty():
 		board_view.flash_strike(lethal_cells, true)
 	_refresh_state(false)
