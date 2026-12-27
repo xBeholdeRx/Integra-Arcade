@@ -136,7 +136,7 @@ static func generate_warnings(
 	return []
 
 
-## Генерирует волновую атаку (клетка за клеткой), доступную с 250+ очков (в Блице — с 0 на макс. скорости).
+## Генерирует волновую атаку (строго по 1 клетке за шаг), доступную с 250+ очков (в Блице — с 0 на макс. скорости).
 static func generate_wave_attack(
 	rng: RandomNumberGenerator,
 	player_cell: Vector2i,
@@ -156,10 +156,9 @@ static func generate_wave_attack(
 
 	var kinds: Array[String] = ["row", "col", "diag"]
 	if is_blitz or score >= 500:
-		kinds.append("wall_sweep")
+		kinds.append("snake")
 	if is_blitz or score >= 750:
-		kinds.append("ring")
-		kinds.append("double_sweep")
+		kinds.append("spiral")
 
 	var chosen: String = kinds[rng.randi_range(0, kinds.size() - 1)]
 	match chosen:
@@ -169,14 +168,19 @@ static func generate_wave_attack(
 			_build_col_wave(wave, rng, player_cell, wall_cells, board_size)
 		"diag":
 			_build_diag_wave(wave, rng, player_cell, wall_cells, board_size)
-		"wall_sweep":
-			_build_wall_sweep_wave(wave, rng, wall_cells, board_size)
-		"ring":
-			_build_ring_wave(wave, rng, player_cell, wall_cells, board_size)
-		"double_sweep":
-			_build_double_sweep_wave(wave, rng, player_cell, wall_cells, board_size)
+		"snake":
+			_build_snake_wave(wave, rng, player_cell, wall_cells, board_size)
+		"spiral":
+			_build_spiral_wave(wave, rng, wall_cells, board_size)
 
 	return wave
+
+
+static func _append_single_tile_step(wave: WaveAttack, cell: Vector2i, wall_cells: Array[Vector2i]) -> void:
+	if wall_cells.has(cell):
+		return
+	var step_cells: Array[Vector2i] = [cell]
+	wave.steps.append(step_cells)
 
 
 static func _build_row_wave(
@@ -190,19 +194,9 @@ static func _build_row_wave(
 	var from_left: bool = rng.randf() < 0.5
 	wave.direction = Vector2i(1, 0) if from_left else Vector2i(-1, 0)
 
-	var rows: Array[int] = [player_cell.y]
-	var second_row: int = (player_cell.y + rng.randi_range(2, board_size - 2)) % board_size
-	if not rows.has(second_row):
-		rows.append(second_row)
-
 	for step_i: int in range(board_size):
 		var x: int = step_i if from_left else (board_size - 1 - step_i)
-		var step_cells: Array[Vector2i] = []
-		for ry: int in rows:
-			var cell: Vector2i = Vector2i(x, ry)
-			if not wall_cells.has(cell):
-				step_cells.append(cell)
-		wave.steps.append(step_cells)
+		_append_single_tile_step(wave, Vector2i(x, player_cell.y), wall_cells)
 
 
 static func _build_col_wave(
@@ -216,19 +210,9 @@ static func _build_col_wave(
 	var from_top: bool = rng.randf() < 0.5
 	wave.direction = Vector2i(0, 1) if from_top else Vector2i(0, -1)
 
-	var cols: Array[int] = [player_cell.x]
-	var second_col: int = (player_cell.x + rng.randi_range(2, board_size - 2)) % board_size
-	if not cols.has(second_col):
-		cols.append(second_col)
-
 	for step_i: int in range(board_size):
 		var y: int = step_i if from_top else (board_size - 1 - step_i)
-		var step_cells: Array[Vector2i] = []
-		for cx: int in cols:
-			var cell: Vector2i = Vector2i(cx, y)
-			if not wall_cells.has(cell):
-				step_cells.append(cell)
-		wave.steps.append(step_cells)
+		_append_single_tile_step(wave, Vector2i(player_cell.x, y), wall_cells)
 
 
 static func _build_diag_wave(
@@ -246,122 +230,75 @@ static func _build_diag_wave(
 		step_dir = -step_dir
 	wave.direction = step_dir
 
-	var anchors: Array[Vector2i] = [player_cell]
-	var shift_x: int = player_cell.x + (2 if player_cell.x + 2 < board_size else -2)
-	var shift_anchor: Vector2i = Vector2i(clampi(shift_x, 0, board_size - 1), player_cell.y)
-	if shift_anchor != player_cell:
-		anchors.append(shift_anchor)
+	var start: Vector2i = player_cell
+	while ChessRules.is_inside_board(start - step_dir, board_size):
+		start -= step_dir
 
-	var lines: Array = []
-	var max_len: int = 0
-	for anchor: Vector2i in anchors:
-		var start: Vector2i = anchor
-		while ChessRules.is_inside_board(start - step_dir, board_size):
-			start -= step_dir
-		var line: Array = []
-		var cur: Vector2i = start
-		while ChessRules.is_inside_board(cur, board_size):
-			line.append(cur)
-			cur += step_dir
-		lines.append(line)
-		max_len = maxi(max_len, line.size())
-
-	for step_i: int in range(max_len):
-		var step_cells: Array[Vector2i] = []
-		for raw_line: Variant in lines:
-			var line: Array = raw_line as Array
-			if step_i < line.size():
-				var cell: Vector2i = line[step_i] as Vector2i
-				if not wall_cells.has(cell) and not step_cells.has(cell):
-					step_cells.append(cell)
-		wave.steps.append(step_cells)
+	var cur: Vector2i = start
+	while ChessRules.is_inside_board(cur, board_size):
+		_append_single_tile_step(wave, cur, wall_cells)
+		cur += step_dir
 
 
-static func _build_wall_sweep_wave(
+static func _build_snake_wave(
 	wave: WaveAttack,
 	rng: RandomNumberGenerator,
+	player_cell: Vector2i,
 	wall_cells: Array[Vector2i],
 	board_size: int
 ) -> void:
-	wave.wave_name = "Широкий вал"
+	wave.wave_name = "Огненная змейка"
 	var horizontal: bool = rng.randf() < 0.5
 	var forward: bool = rng.randf() < 0.5
+	wave.direction = Vector2i.ZERO
 
 	if horizontal:
-		wave.direction = Vector2i(1, 0) if forward else Vector2i(-1, 0)
-		for step_i: int in range(board_size):
-			var x: int = step_i if forward else (board_size - 1 - step_i)
-			var step_cells: Array[Vector2i] = []
-			for y: int in range(board_size):
-				var cell: Vector2i = Vector2i(x, y)
-				if not wall_cells.has(cell):
-					step_cells.append(cell)
-			wave.steps.append(step_cells)
+		var row1: int = player_cell.y
+		var row2: int = row1 + 1 if row1 + 1 < board_size else row1 - 1
+		for i: int in range(board_size):
+			var x1: int = i if forward else (board_size - 1 - i)
+			_append_single_tile_step(wave, Vector2i(x1, row1), wall_cells)
+		for i: int in range(board_size):
+			var x2: int = (board_size - 1 - i) if forward else i
+			_append_single_tile_step(wave, Vector2i(x2, row2), wall_cells)
 	else:
-		wave.direction = Vector2i(0, 1) if forward else Vector2i(0, -1)
-		for step_i: int in range(board_size):
-			var y: int = step_i if forward else (board_size - 1 - step_i)
-			var step_cells: Array[Vector2i] = []
-			for x: int in range(board_size):
-				var cell: Vector2i = Vector2i(x, y)
-				if not wall_cells.has(cell):
-					step_cells.append(cell)
-			wave.steps.append(step_cells)
+		var col1: int = player_cell.x
+		var col2: int = col1 + 1 if col1 + 1 < board_size else col1 - 1
+		for i: int in range(board_size):
+			var y1: int = i if forward else (board_size - 1 - i)
+			_append_single_tile_step(wave, Vector2i(col1, y1), wall_cells)
+		for i: int in range(board_size):
+			var y2: int = (board_size - 1 - i) if forward else i
+			_append_single_tile_step(wave, Vector2i(col2, y2), wall_cells)
 
 
-static func _build_ring_wave(
+static func _build_spiral_wave(
 	wave: WaveAttack,
 	rng: RandomNumberGenerator,
-	player_cell: Vector2i,
 	wall_cells: Array[Vector2i],
 	board_size: int
 ) -> void:
-	wave.wave_name = "Ударное кольцо"
+	wave.wave_name = "Огненный контур"
 	wave.direction = Vector2i.ZERO
-	var center: Vector2i = Vector2i(
-		rng.randi_range(1, board_size - 2),
-		rng.randi_range(1, board_size - 2)
-	)
-	if center == player_cell:
-		center.x = (center.x + 2) % board_size
+	# Обход внутреннего кольца (отступ 1 от края) по 1 клетке за шаг
+	var lo: int = 1
+	var hi: int = board_size - 2
+	var path: Array[Vector2i] = []
+	for x: int in range(lo, hi + 1):
+		path.append(Vector2i(x, lo))
+	for y: int in range(lo + 1, hi + 1):
+		path.append(Vector2i(hi, y))
+	for x: int in range(hi - 1, lo - 1, -1):
+		path.append(Vector2i(x, hi))
+	for y: int in range(hi - 1, lo, -1):
+		path.append(Vector2i(lo, y))
 
-	var max_radius: int = board_size - 1
-	for radius: int in range(0, max_radius + 1):
-		var ring_cells: Array[Vector2i] = []
-		for y: int in range(board_size):
-			for x: int in range(board_size):
-				var dist: int = maxi(absi(x - center.x), absi(y - center.y))
-				if dist == radius:
-					var cell: Vector2i = Vector2i(x, y)
-					if not wall_cells.has(cell):
-						ring_cells.append(cell)
-		if not ring_cells.is_empty():
-			wave.steps.append(ring_cells)
+	if rng.randf() < 0.5:
+		path.reverse()
 
-
-static func _build_double_sweep_wave(
-	wave: WaveAttack,
-	rng: RandomNumberGenerator,
-	player_cell: Vector2i,
-	wall_cells: Array[Vector2i],
-	board_size: int
-) -> void:
-	wave.wave_name = "Перекрёстная волна"
-	var from_left: bool = rng.randf() < 0.5
-	var from_top: bool = rng.randf() < 0.5
-	wave.direction = Vector2i(1 if from_left else -1, 1 if from_top else -1)
-
-	for step_i: int in range(board_size):
-		var x: int = step_i if from_left else (board_size - 1 - step_i)
-		var y: int = step_i if from_top else (board_size - 1 - step_i)
-		var step_cells: Array[Vector2i] = []
-		var row_cell: Vector2i = Vector2i(x, player_cell.y)
-		var col_cell: Vector2i = Vector2i(player_cell.x, y)
-		if not wall_cells.has(row_cell):
-			step_cells.append(row_cell)
-		if not wall_cells.has(col_cell) and not step_cells.has(col_cell):
-			step_cells.append(col_cell)
-		wave.steps.append(step_cells)
+	var max_steps: int = mini(path.size(), board_size * 2)
+	for i: int in range(max_steps):
+		_append_single_tile_step(wave, path[i], wall_cells)
 
 
 static func _build_coin_maps(
