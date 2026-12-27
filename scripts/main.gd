@@ -1,16 +1,16 @@
 extends Node2D
 
 ## Главный контроллер игры (дирижёр).
-## Реалтайм-аркада: каменные стены, цветные монеты (+30 за свою фигуру / +10 за чужую),
-## атаки с таймером 1.5 сек (включая «Крест Ладьи»), Game Over и сохранение рекорда.
+## Реалтайм-аркада с расширением арены (7x7 -> 8x8 -> 9x9 -> 10x10 на 250 / 750 / 1500 очках),
+## сменой паттерна стен, строгими цветными монетами, лимитом 5 ходов и 1.5с таймером атак.
 
 const START_CELL: Vector2i = Vector2i(3, 3)
-const WALL_COUNT: int = 6
 const TARGET_COIN_COUNT: int = 2
 const POINTS_PER_COIN: int = 10
 const MAX_MOVES_WITHOUT_COIN: int = 5
 const HAZARD_WARNING_DURATION: float = 1.5
 const HAZARD_COOLDOWN_DURATION: float = 0.45
+const EXPANSION_BREATHER_DURATION: float = 1.2
 const SAVE_PATH: String = "user://save_data.cfg"
 
 enum HazardPhase {
@@ -20,6 +20,7 @@ enum HazardPhase {
 }
 
 @onready var board_view: BoardView = $BoardView
+@onready var title_label: Label = $HUD/Panel/Margin/VBox/TitleLabel
 @onready var score_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/ScoreLabel
 @onready var best_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/BestLabel
 @onready var coin_moves_label: Label = $HUD/Panel/Margin/VBox/InfoRow/CoinMovesLabel
@@ -36,6 +37,8 @@ enum HazardPhase {
 @onready var new_record_label: Label = $GameOverOverlay/Center/VBox/NewRecordLabel
 @onready var play_again_button: Button = $GameOverOverlay/Center/VBox/PlayAgainButton
 
+var _arena_stage: int = 0
+var _board_size: int = ChessRules.DEFAULT_BOARD_SIZE
 var _player_cell: Vector2i = START_CELL
 var _current_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _valid_moves: Array[Vector2i] = []
@@ -120,6 +123,8 @@ func _style_form_button(btn: Button, piece: ChessRules.PieceType) -> void:
 
 
 func _start_new_run() -> void:
+	_arena_stage = 0
+	_board_size = ArenaPatterns.get_board_size(_arena_stage)
 	_player_cell = START_CELL
 	_current_piece = ChessRules.PieceType.ROOK
 	_score = 0
@@ -134,44 +139,14 @@ func _start_new_run() -> void:
 
 	board_view.clear_strike()
 	board_view.clear_popups()
+	board_view.clear_banner()
 	game_over_overlay.visible = false
 
-	_generate_walls()
+	_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
 	for _i: int in range(TARGET_COIN_COUNT):
 		_spawn_coin()
 
 	_refresh_state(false)
-
-
-func _generate_walls() -> void:
-	_wall_cells.clear()
-	var candidates: Array[Vector2i] = []
-	for y: int in range(ChessRules.BOARD_SIZE):
-		for x: int in range(ChessRules.BOARD_SIZE):
-			var cell: Vector2i = Vector2i(x, y)
-			if cell != START_CELL:
-				candidates.append(cell)
-
-	# Перемешиваем кандидатов и ставим 6 колонн так, чтобы они не соприкасались
-	# (гарантирует отсутствие «карманов» и закрытых ловушек на карте).
-	for i: int in range(candidates.size() - 1, 0, -1):
-		var j: int = _rng.randi_range(0, i)
-		var tmp: Vector2i = candidates[i]
-		candidates[i] = candidates[j]
-		candidates[j] = tmp
-
-	for cell: Vector2i in candidates:
-		if _wall_cells.size() >= WALL_COUNT:
-			break
-		if _is_spaced_from_walls(cell):
-			_wall_cells.append(cell)
-
-
-func _is_spaced_from_walls(candidate: Vector2i) -> bool:
-	for existing: Vector2i in _wall_cells:
-		if absi(candidate.x - existing.x) <= 1 and absi(candidate.y - existing.y) <= 1:
-			return false
-	return true
 
 
 func _switch_piece(new_piece: ChessRules.PieceType) -> void:
@@ -193,14 +168,20 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	_player_cell = target_cell
 	_moves_count += 1
 
+	var expanded: bool = false
 	if _try_collect_coin_at_player():
 		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
+		expanded = _check_arena_expansion()
 	else:
 		_moves_left_for_coin -= 1
 		if _moves_left_for_coin <= 0:
 			_warning_cells.clear()
 			_trigger_game_over([], "Не взял монету за 5 ходов!")
 			return
+
+	if expanded:
+		_refresh_state(false)
+		return
 
 	# Запускаем цикл реалтайм-атак после первого хода игрока
 	if _hazard_phase == HazardPhase.WAITING_FIRST_MOVE:
@@ -231,6 +212,41 @@ func _try_collect_coin_at_player() -> bool:
 	return true
 
 
+func _check_arena_expansion() -> bool:
+	var target_stage: int = ArenaPatterns.get_stage_for_score(_score)
+	if target_stage <= _arena_stage:
+		return false
+
+	_arena_stage = target_stage
+	_board_size = ArenaPatterns.get_board_size(_arena_stage)
+	_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
+
+	# Убираем монеты, попавшие под новые стены или потерявшие вход, и доспавниваем до нормы
+	var i: int = _coins.size() - 1
+	while i >= 0:
+		var coin: CoinData = _coins[i]
+		var invalid_wall: bool = _wall_cells.has(coin.cell)
+		var unreachable: bool = ChessRules.get_valid_moves(coin.cell, coin.target_piece, _wall_cells, _board_size).is_empty()
+		if invalid_wall or unreachable:
+			_coins.remove_at(i)
+		i -= 1
+
+	while _coins.size() < TARGET_COIN_COUNT:
+		_spawn_coin()
+
+	# Даём честную передышку (1.2с) при перестройке арены
+	_warning_cells.clear()
+	board_view.clear_strike()
+	_hazard_phase = HazardPhase.COOLDOWN
+	_hazard_timer = EXPANSION_BREATHER_DURATION
+
+	board_view.show_arena_banner(
+		"АРЕНА %dx%d!" % [_board_size, _board_size],
+		ArenaPatterns.get_stage_name(_arena_stage)
+	)
+	return true
+
+
 func _find_coin_index(cell: Vector2i) -> int:
 	for i: int in range(_coins.size()):
 		if _coins[i].cell == cell:
@@ -244,7 +260,8 @@ func _spawn_warning_wave() -> void:
 		_player_cell,
 		_current_piece,
 		_wall_cells,
-		_score
+		_score,
+		_board_size
 	)
 	_hazard_phase = HazardPhase.WARNING
 	_hazard_timer = HAZARD_WARNING_DURATION
@@ -298,20 +315,18 @@ func _spawn_coin() -> void:
 
 func _get_spawnable_cells_for_piece(piece: ChessRules.PieceType) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
-	for y: int in range(ChessRules.BOARD_SIZE):
-		for x: int in range(ChessRules.BOARD_SIZE):
+	for y: int in range(_board_size):
+		for x: int in range(_board_size):
 			var cell: Vector2i = Vector2i(x, y)
 			if cell == _player_cell or _wall_cells.has(cell) or _find_coin_index(cell) != -1:
 				continue
-			# Гарантируем, что на клетку можно зайти целевой фигурой (исключаем заблокированные углы)
-			if ChessRules.get_valid_moves(cell, piece, _wall_cells).is_empty():
+			if ChessRules.get_valid_moves(cell, piece, _wall_cells, _board_size).is_empty():
 				continue
 			cells.append(cell)
 	return cells
 
 
 func _pick_coin_piece() -> ChessRules.PieceType:
-	# Стараемся давать разные типы монет на доске, чтобы стимулировать смену фигур
 	var available: Array[ChessRules.PieceType] = []
 	for piece: ChessRules.PieceType in ChessRules.ALL_PIECES:
 		var already_present: bool = false
@@ -335,8 +350,9 @@ func _get_warning_progress() -> float:
 
 
 func _refresh_state(animate_move: bool) -> void:
-	_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _wall_cells)
+	_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _wall_cells, _board_size)
 	board_view.set_board_state(
+		_board_size,
 		_player_cell,
 		_current_piece,
 		_valid_moves,
@@ -351,6 +367,12 @@ func _refresh_state(animate_move: bool) -> void:
 
 
 func _update_hud() -> void:
+	var next_goal: int = ArenaPatterns.get_next_threshold(_arena_stage)
+	if next_goal > 0:
+		title_label.text = "INTEGRA %dx%d  (→%d)" % [_board_size, _board_size, next_goal]
+	else:
+		title_label.text = "INTEGRA %dx%d  MAX" % [_board_size, _board_size]
+
 	score_label.text = "Очки: %d" % _score
 	best_label.text = "Рекорд: %d" % _best_score
 	coin_moves_label.text = "До монеты: %d" % _moves_left_for_coin
