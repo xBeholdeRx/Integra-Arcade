@@ -1,0 +1,120 @@
+class_name SettingsManager
+extends RefCounted
+
+## Хранит и сохраняет прогресс (рекорд), базовые настройки и раскладку клавиш
+## в одном файле user://save_data.cfg.
+
+const SAVE_PATH: String = "user://save_data.cfg"
+
+var best_score: int = 0
+var sfx_volume: float = 0.8
+var sfx_muted: bool = false
+var screen_shake: bool = true
+var fullscreen: bool = false
+
+var key_rook: int = KEY_1
+var key_bishop: int = KEY_2
+var key_knight: int = KEY_3
+var key_restart: int = KEY_R
+
+
+func load_all() -> void:
+	var config: ConfigFile = ConfigFile.new()
+	if config.load(SAVE_PATH) != OK:
+		return
+
+	best_score = int(config.get_value("progress", "best_score", 0))
+	sfx_volume = clampf(float(config.get_value("audio", "sfx_volume", 0.8)), 0.0, 1.0)
+	sfx_muted = bool(config.get_value("audio", "sfx_muted", false))
+	screen_shake = bool(config.get_value("video", "screen_shake", true))
+	fullscreen = bool(config.get_value("video", "fullscreen", false))
+
+	key_rook = int(config.get_value("controls", "key_rook", KEY_1))
+	key_bishop = int(config.get_value("controls", "key_bishop", KEY_2))
+	key_knight = int(config.get_value("controls", "key_knight", KEY_3))
+	key_restart = int(config.get_value("controls", "key_restart", KEY_R))
+
+
+func save_all() -> void:
+	var config: ConfigFile = ConfigFile.new()
+	config.set_value("progress", "best_score", best_score)
+	config.set_value("audio", "sfx_volume", sfx_volume)
+	config.set_value("audio", "sfx_muted", sfx_muted)
+	config.set_value("video", "screen_shake", screen_shake)
+	config.set_value("video", "fullscreen", fullscreen)
+
+	config.set_value("controls", "key_rook", key_rook)
+	config.set_value("controls", "key_bishop", key_bishop)
+	config.set_value("controls", "key_knight", key_knight)
+	config.set_value("controls", "key_restart", key_restart)
+	config.save(SAVE_PATH)
+
+
+func apply_display_settings() -> void:
+	var target_mode: DisplayServer.WindowMode = (
+		DisplayServer.WINDOW_MODE_FULLSCREEN
+		if fullscreen
+		else DisplayServer.WINDOW_MODE_WINDOWED
+	)
+	if DisplayServer.window_get_mode() != target_mode:
+		DisplayServer.window_set_mode(target_mode)
+
+
+func reset_settings_to_defaults() -> void:
+	sfx_volume = 0.8
+	sfx_muted = false
+	screen_shake = true
+	fullscreen = false
+	key_rook = KEY_1
+	key_bishop = KEY_2
+	key_knight = KEY_3
+	key_restart = KEY_R
+	apply_display_settings()
+	save_all()
+
+
+func set_action_key(action_name: String, new_key: int) -> void:
+	var old_key: int = get_action_key(action_name)
+	if old_key == new_key:
+		return
+
+	# Если эта клавиша уже занята другим действием — аккуратно меняем их местами
+	for other: String in ["rook", "bishop", "knight", "restart"]:
+		if other != action_name and get_action_key(other) == new_key:
+			_assign_key_raw(other, old_key)
+			break
+
+	_assign_key_raw(action_name, new_key)
+	save_all()
+
+
+func get_action_key(action_name: String) -> int:
+	match action_name:
+		"rook":
+			return key_rook
+		"bishop":
+			return key_bishop
+		"knight":
+			return key_knight
+		"restart":
+			return key_restart
+	return KEY_NONE
+
+
+func _assign_key_raw(action_name: String, keycode: int) -> void:
+	match action_name:
+		"rook":
+			key_rook = keycode
+		"bishop":
+			key_bishop = keycode
+		"knight":
+			key_knight = keycode
+		"restart":
+			key_restart = keycode
+
+
+static func get_key_label(keycode: int) -> String:
+	var label: String = OS.get_keycode_string(keycode as Key)
+	if label.is_empty():
+		return "?"
+	return label

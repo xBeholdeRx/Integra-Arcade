@@ -1,8 +1,8 @@
 extends Node2D
 
 ## Главный контроллер игры (дирижёр).
-## Реалтайм-аркада с расширением арены (7x7 -> 8x8 -> 9x9 -> 10x10 на 250 / 750 / 1500 очках),
-## сменой паттерна стен, строгими цветными монетами, лимитом 5 ходов и ускоряющимся таймером атак (2.2с -> 1.5с).
+## Управляет состояниями приложения (Меню / Игра / Пауза / Настройки / Game Over),
+## ареной (7x7 -> 10x10), монетами, лимитом 5 ходов и таймером атак.
 
 const START_CELL: Vector2i = Vector2i(3, 3)
 const TARGET_COIN_COUNT: int = 2
@@ -11,7 +11,13 @@ const MAX_MOVES_WITHOUT_COIN: int = 5
 const GUARANTEED_COIN_REACH_MOVES: int = 4
 const HAZARD_COOLDOWN_DURATION: float = 0.45
 const EXPANSION_BREATHER_DURATION: float = 1.2
-const SAVE_PATH: String = "user://save_data.cfg"
+
+enum AppState {
+	MAIN_MENU,
+	PLAYING,
+	PAUSED,
+	GAME_OVER,
+}
 
 enum HazardPhase {
 	WAITING_FIRST_MOVE,
@@ -20,6 +26,7 @@ enum HazardPhase {
 }
 
 @onready var board_view: BoardView = $BoardView
+@onready var hud: Control = $HUD
 @onready var title_label: Label = $HUD/Panel/Margin/VBox/TitleLabel
 @onready var score_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/ScoreLabel
 @onready var best_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/BestLabel
@@ -29,13 +36,47 @@ enum HazardPhase {
 @onready var rook_button: Button = $HUD/Panel/Margin/VBox/FormButtons/RookButton
 @onready var bishop_button: Button = $HUD/Panel/Margin/VBox/FormButtons/BishopButton
 @onready var knight_button: Button = $HUD/Panel/Margin/VBox/FormButtons/KnightButton
-@onready var restart_button: Button = $HUD/Panel/Margin/VBox/RestartButton
+@onready var restart_button: Button = $HUD/Panel/Margin/VBox/ActionRow/RestartButton
+@onready var pause_hud_button: Button = $HUD/Panel/Margin/VBox/ActionRow/PauseButton
 
 @onready var game_over_overlay: Control = $GameOverOverlay
 @onready var game_over_reason_label: Label = $GameOverOverlay/Center/VBox/GameOverReasonLabel
 @onready var game_over_score_label: Label = $GameOverOverlay/Center/VBox/GameOverScoreLabel
 @onready var new_record_label: Label = $GameOverOverlay/Center/VBox/NewRecordLabel
 @onready var play_again_button: Button = $GameOverOverlay/Center/VBox/PlayAgainButton
+@onready var game_over_menu_button: Button = $GameOverOverlay/Center/VBox/GameOverMenuButton
+
+@onready var main_menu_overlay: Control = $MainMenuOverlay
+@onready var menu_best_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuBestLabel
+@onready var menu_controls_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuControlsLabel
+@onready var menu_play_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuPlayButton
+@onready var menu_settings_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuSettingsButton
+@onready var menu_quit_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuQuitButton
+
+@onready var pause_overlay: Control = $PauseOverlay
+@onready var pause_resume_button: Button = $PauseOverlay/Center/Panel/Margin/VBox/PauseResumeButton
+@onready var pause_restart_button: Button = $PauseOverlay/Center/Panel/Margin/VBox/PauseRestartButton
+@onready var pause_settings_button: Button = $PauseOverlay/Center/Panel/Margin/VBox/PauseSettingsButton
+@onready var pause_menu_button: Button = $PauseOverlay/Center/Panel/Margin/VBox/PauseMenuButton
+
+@onready var settings_overlay: Control = $SettingsOverlay
+@onready var volume_label: Label = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/VolumeLabel
+@onready var volume_slider: HSlider = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/VolumeSlider
+@onready var mute_check: CheckBox = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/MuteCheck
+@onready var shake_check: CheckBox = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/ShakeCheck
+@onready var fullscreen_check: CheckBox = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/FullscreenCheck
+@onready var bind_rook_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RookBindRow/BindRookButton
+@onready var bind_bishop_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/BishopBindRow/BindBishopButton
+@onready var bind_knight_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/KnightBindRow/BindKnightButton
+@onready var bind_restart_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RestartBindRow/BindRestartButton
+@onready var rebind_hint_label: Label = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RebindHintLabel
+@onready var settings_reset_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/BottomRow/ResetSettingsButton
+@onready var settings_back_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/BottomRow/BackSettingsButton
+
+var _settings: SettingsManager = SettingsManager.new()
+var _app_state: AppState = AppState.MAIN_MENU
+var _settings_open: bool = false
+var _rebinding_action: String = ""
 
 var _arena_stage: int = 0
 var _board_size: int = ChessRules.DEFAULT_BOARD_SIZE
@@ -46,11 +87,9 @@ var _wall_cells: Array[Vector2i] = []
 var _coins: Array[CoinData] = []
 var _warning_cells: Array[Vector2i] = []
 var _score: int = 0
-var _best_score: int = 0
 var _is_new_record: bool = false
 var _moves_count: int = 0
 var _moves_left_for_coin: int = MAX_MOVES_WITHOUT_COIN
-var _is_game_over: bool = false
 
 var _hazard_phase: HazardPhase = HazardPhase.WAITING_FIRST_MOVE
 var _hazard_timer: float = 0.0
@@ -60,21 +99,50 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.randomize()
-	_load_best_score()
+	_settings.load_all()
+	_settings.apply_display_settings()
 	_style_form_buttons()
+	_connect_signals()
 
+	_prepare_board_for_new_run()
+	_enter_main_menu()
+
+
+func _connect_signals() -> void:
 	board_view.cell_clicked.connect(_on_board_cell_clicked)
 	rook_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.ROOK))
 	bishop_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.BISHOP))
 	knight_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.KNIGHT))
 	restart_button.pressed.connect(_start_new_run)
-	play_again_button.pressed.connect(_start_new_run)
+	pause_hud_button.pressed.connect(_toggle_pause)
 
-	_start_new_run()
+	play_again_button.pressed.connect(_start_new_run)
+	game_over_menu_button.pressed.connect(_enter_main_menu)
+
+	menu_play_button.pressed.connect(_start_new_run)
+	menu_settings_button.pressed.connect(_open_settings)
+	menu_quit_button.pressed.connect(func() -> void: get_tree().quit())
+
+	pause_resume_button.pressed.connect(_resume_game)
+	pause_restart_button.pressed.connect(_start_new_run)
+	pause_settings_button.pressed.connect(_open_settings)
+	pause_menu_button.pressed.connect(_enter_main_menu)
+
+	volume_slider.value_changed.connect(_on_volume_changed)
+	mute_check.toggled.connect(_on_mute_toggled)
+	shake_check.toggled.connect(_on_shake_toggled)
+	fullscreen_check.toggled.connect(_on_fullscreen_toggled)
+
+	bind_rook_button.pressed.connect(func() -> void: _begin_rebind("rook"))
+	bind_bishop_button.pressed.connect(func() -> void: _begin_rebind("bishop"))
+	bind_knight_button.pressed.connect(func() -> void: _begin_rebind("knight"))
+	bind_restart_button.pressed.connect(func() -> void: _begin_rebind("restart"))
+	settings_reset_button.pressed.connect(_on_reset_settings_pressed)
+	settings_back_button.pressed.connect(_close_settings)
 
 
 func _process(delta: float) -> void:
-	if _is_game_over:
+	if _app_state != AppState.PLAYING or _settings_open:
 		return
 
 	match _hazard_phase:
@@ -93,20 +161,58 @@ func _process(delta: float) -> void:
 				_update_timer_label()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey:
-		var key_event: InputEventKey = event as InputEventKey
-		if not key_event.pressed or key_event.echo:
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+
+	var key_event: InputEventKey = event as InputEventKey
+	if not key_event.pressed or key_event.echo:
+		return
+
+	# Режим переназначения клавиши в Настройках перехватывает любое нажатие первым
+	if _settings_open and not _rebinding_action.is_empty():
+		get_viewport().set_input_as_handled()
+		if key_event.keycode == KEY_ESCAPE:
+			_rebinding_action = ""
+			_sync_settings_ui()
 			return
-		match key_event.keycode:
-			KEY_1:
-				_switch_piece(ChessRules.PieceType.ROOK)
-			KEY_2:
-				_switch_piece(ChessRules.PieceType.BISHOP)
-			KEY_3:
-				_switch_piece(ChessRules.PieceType.KNIGHT)
-			KEY_R:
-				_start_new_run()
+		if key_event.keycode != KEY_NONE:
+			_settings.set_action_key(_rebinding_action, key_event.keycode)
+			_rebinding_action = ""
+			_sync_settings_ui()
+			_update_hud()
+			_update_main_menu_ui()
+		return
+
+	# Клавиша Esc: закрыть настройки или переключить паузу
+	if key_event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		if _settings_open:
+			_close_settings()
+		elif _app_state == AppState.PLAYING or _app_state == AppState.PAUSED:
+			_toggle_pause()
+		return
+
+	if _settings_open:
+		return
+
+	if _app_state == AppState.GAME_OVER:
+		if key_event.keycode == _settings.key_restart:
+			get_viewport().set_input_as_handled()
+			_start_new_run()
+		return
+
+	if _app_state != AppState.PLAYING:
+		return
+
+	if key_event.keycode == _settings.key_rook:
+		_switch_piece(ChessRules.PieceType.ROOK)
+	elif key_event.keycode == _settings.key_bishop:
+		_switch_piece(ChessRules.PieceType.BISHOP)
+	elif key_event.keycode == _settings.key_knight:
+		_switch_piece(ChessRules.PieceType.KNIGHT)
+	elif key_event.keycode == _settings.key_restart:
+		_start_new_run()
 
 
 func _style_form_buttons() -> void:
@@ -122,7 +228,25 @@ func _style_form_button(btn: Button, piece: ChessRules.PieceType) -> void:
 	btn.add_theme_color_override("font_disabled_color", col.lightened(0.35))
 
 
+func _enter_main_menu() -> void:
+	_app_state = AppState.MAIN_MENU
+	_settings_open = false
+	_rebinding_action = ""
+	_update_overlays()
+	_update_main_menu_ui()
+	_refresh_state(false)
+
+
 func _start_new_run() -> void:
+	_settings_open = false
+	_rebinding_action = ""
+	_app_state = AppState.PLAYING
+	_prepare_board_for_new_run()
+	_update_overlays()
+	_refresh_state(false)
+
+
+func _prepare_board_for_new_run() -> void:
 	_arena_stage = 0
 	_board_size = ArenaPatterns.get_board_size(_arena_stage)
 	_player_cell = START_CELL
@@ -131,7 +255,6 @@ func _start_new_run() -> void:
 	_is_new_record = false
 	_moves_count = 0
 	_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
-	_is_game_over = false
 	_hazard_phase = HazardPhase.WAITING_FIRST_MOVE
 	_hazard_timer = 0.0
 	_current_warning_duration = HazardDirector.BASE_WARNING_DURATION
@@ -141,17 +264,119 @@ func _start_new_run() -> void:
 	board_view.clear_strike()
 	board_view.clear_popups()
 	board_view.clear_banner()
-	game_over_overlay.visible = false
 
 	_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
 	for _i: int in range(TARGET_COIN_COUNT):
 		_spawn_coin()
 
+
+func _toggle_pause() -> void:
+	if _app_state == AppState.PLAYING:
+		_app_state = AppState.PAUSED
+		_update_overlays()
+		_refresh_state(false)
+	elif _app_state == AppState.PAUSED:
+		_resume_game()
+
+
+func _resume_game() -> void:
+	if _app_state != AppState.PAUSED:
+		return
+	_app_state = AppState.PLAYING
+	_settings_open = false
+	_rebinding_action = ""
+	_update_overlays()
 	_refresh_state(false)
 
 
+func _open_settings() -> void:
+	_settings_open = true
+	_rebinding_action = ""
+	_sync_settings_ui()
+	_update_overlays()
+
+
+func _close_settings() -> void:
+	_settings_open = false
+	_rebinding_action = ""
+	_settings.save_all()
+	_update_overlays()
+	_update_main_menu_ui()
+	_update_hud()
+
+
+func _update_overlays() -> void:
+	main_menu_overlay.visible = (_app_state == AppState.MAIN_MENU) and not _settings_open
+	pause_overlay.visible = (_app_state == AppState.PAUSED) and not _settings_open
+	game_over_overlay.visible = (_app_state == AppState.GAME_OVER) and not _settings_open
+	settings_overlay.visible = _settings_open
+
+
+func _update_main_menu_ui() -> void:
+	menu_best_label.text = "Лучший рекорд: %d" % _settings.best_score
+	menu_controls_label.text = "Фигуры: %s / %s / %s   |   Рестарт: %s   |   Пауза: Esc" % [
+		SettingsManager.get_key_label(_settings.key_rook),
+		SettingsManager.get_key_label(_settings.key_bishop),
+		SettingsManager.get_key_label(_settings.key_knight),
+		SettingsManager.get_key_label(_settings.key_restart),
+	]
+
+
+func _sync_settings_ui() -> void:
+	volume_slider.set_value_no_signal(_settings.sfx_volume * 100.0)
+	volume_label.text = "Громкость SFX: %d%%" % roundi(_settings.sfx_volume * 100.0)
+	mute_check.set_pressed_no_signal(_settings.sfx_muted)
+	shake_check.set_pressed_no_signal(_settings.screen_shake)
+	fullscreen_check.set_pressed_no_signal(_settings.fullscreen)
+
+	bind_rook_button.text = "..." if _rebinding_action == "rook" else SettingsManager.get_key_label(_settings.key_rook)
+	bind_bishop_button.text = "..." if _rebinding_action == "bishop" else SettingsManager.get_key_label(_settings.key_bishop)
+	bind_knight_button.text = "..." if _rebinding_action == "knight" else SettingsManager.get_key_label(_settings.key_knight)
+	bind_restart_button.text = "..." if _rebinding_action == "restart" else SettingsManager.get_key_label(_settings.key_restart)
+
+	if _rebinding_action.is_empty():
+		rebind_hint_label.text = "Нажми кнопку, чтобы сменить клавишу."
+	else:
+		rebind_hint_label.text = "Нажми новую клавишу (Esc — отмена)..."
+
+
+func _begin_rebind(action_name: String) -> void:
+	_rebinding_action = action_name
+	_sync_settings_ui()
+
+
+func _on_volume_changed(val: float) -> void:
+	_settings.sfx_volume = clampf(val / 100.0, 0.0, 1.0)
+	volume_label.text = "Громкость SFX: %d%%" % roundi(val)
+	_settings.save_all()
+
+
+func _on_mute_toggled(toggled_on: bool) -> void:
+	_settings.sfx_muted = toggled_on
+	_settings.save_all()
+
+
+func _on_shake_toggled(toggled_on: bool) -> void:
+	_settings.screen_shake = toggled_on
+	_settings.save_all()
+
+
+func _on_fullscreen_toggled(toggled_on: bool) -> void:
+	_settings.fullscreen = toggled_on
+	_settings.apply_display_settings()
+	_settings.save_all()
+
+
+func _on_reset_settings_pressed() -> void:
+	_rebinding_action = ""
+	_settings.reset_settings_to_defaults()
+	_sync_settings_ui()
+	_update_hud()
+	_update_main_menu_ui()
+
+
 func _switch_piece(new_piece: ChessRules.PieceType) -> void:
-	if _is_game_over:
+	if _app_state != AppState.PLAYING or _settings_open:
 		return
 	if _current_piece == new_piece:
 		return
@@ -161,7 +386,7 @@ func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 
 
 func _on_board_cell_clicked(target_cell: Vector2i) -> void:
-	if _is_game_over:
+	if _app_state != AppState.PLAYING or _settings_open:
 		return
 	if not _valid_moves.has(target_cell):
 		return
@@ -184,7 +409,6 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		_refresh_state(false)
 		return
 
-	# Запускаем цикл реалтайм-атак после первого хода игрока
 	if _hazard_phase == HazardPhase.WAITING_FIRST_MOVE:
 		_spawn_warning_wave()
 		return
@@ -222,7 +446,6 @@ func _check_arena_expansion() -> bool:
 	_board_size = ArenaPatterns.get_board_size(_arena_stage)
 	_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
 
-	# Убираем монеты, попавшие под новые стены или ставшие дальше 4 ходов, и доспавниваем до нормы
 	var dist_from_player: Dictionary = ChessRules.build_distance_map(
 		{_player_cell: 0},
 		_wall_cells,
@@ -248,7 +471,6 @@ func _check_arena_expansion() -> bool:
 	while _coins.size() < TARGET_COIN_COUNT:
 		_spawn_coin()
 
-	# Даём честную передышку (1.2с) при перестройке арены
 	_warning_cells.clear()
 	board_view.clear_strike()
 	_hazard_phase = HazardPhase.COOLDOWN
@@ -301,16 +523,17 @@ func _resolve_hazard_strike() -> void:
 
 
 func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
-	_is_game_over = true
+	_app_state = AppState.GAME_OVER
 	_check_and_save_best_score()
 	if not lethal_cells.is_empty():
 		board_view.flash_strike(lethal_cells, true)
 	_refresh_state(false)
 
 	game_over_reason_label.text = reason
-	game_over_score_label.text = "Счёт: %d  |  Рекорд: %d" % [_score, _best_score]
+	game_over_score_label.text = "Счёт: %d  |  Рекорд: %d" % [_score, _settings.best_score]
 	new_record_label.visible = _is_new_record
-	game_over_overlay.visible = true
+	play_again_button.text = "[%s] Играть снова" % SettingsManager.get_key_label(_settings.key_restart)
+	_update_overlays()
 
 
 func _spawn_coin() -> void:
@@ -344,7 +567,6 @@ func _get_spawnable_cells_for_piece(piece: ChessRules.PieceType) -> Array[Vector
 			var cell: Vector2i = Vector2i(x, y)
 			if cell == _player_cell or _wall_cells.has(cell) or _find_coin_index(cell) != -1:
 				continue
-			# Гарантируем, что до этой монеты реально дойти и забрать её за <= 4 хода
 			if not ChessRules.can_collect_within_moves(
 				dist_from_player,
 				cell,
@@ -383,6 +605,7 @@ func _get_warning_progress() -> float:
 
 func _refresh_state(animate_move: bool) -> void:
 	_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _wall_cells, _board_size)
+	var board_locked: bool = (_app_state != AppState.PLAYING) or _settings_open
 	board_view.set_board_state(
 		_board_size,
 		_player_cell,
@@ -392,7 +615,7 @@ func _refresh_state(animate_move: bool) -> void:
 		_coins,
 		_warning_cells,
 		_get_warning_progress(),
-		_is_game_over,
+		board_locked,
 		animate_move
 	)
 	_update_hud()
@@ -406,7 +629,7 @@ func _update_hud() -> void:
 		title_label.text = "INTEGRA %dx%d  MAX" % [_board_size, _board_size]
 
 	score_label.text = "Очки: %d" % _score
-	best_label.text = "Рекорд: %d" % _best_score
+	best_label.text = "Рекорд: %d" % _settings.best_score
 	coin_moves_label.text = "До монеты: %d" % _moves_left_for_coin
 	if _moves_left_for_coin <= 1:
 		coin_moves_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.35, 1.0))
@@ -419,14 +642,22 @@ func _update_hud() -> void:
 	form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(_current_piece))
 	_update_timer_label()
 
-	rook_button.disabled = _is_game_over or _current_piece == ChessRules.PieceType.ROOK
-	bishop_button.disabled = _is_game_over or _current_piece == ChessRules.PieceType.BISHOP
-	knight_button.disabled = _is_game_over or _current_piece == ChessRules.PieceType.KNIGHT
+	rook_button.text = "[%s] Ладья (+) — прямые" % SettingsManager.get_key_label(_settings.key_rook)
+	bishop_button.text = "[%s] Слон (×) — диагонали" % SettingsManager.get_key_label(_settings.key_bishop)
+	knight_button.text = "[%s] Конь (Г) — через стены" % SettingsManager.get_key_label(_settings.key_knight)
+	restart_button.text = "[%s] Заново" % SettingsManager.get_key_label(_settings.key_restart)
+
+	var can_act: bool = (_app_state == AppState.PLAYING) and not _settings_open
+	rook_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.ROOK
+	bishop_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.BISHOP
+	knight_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.KNIGHT
 
 
 func _update_timer_label() -> void:
-	if _is_game_over:
+	if _app_state == AppState.GAME_OVER:
 		timer_label.text = "Стоп"
+	elif _app_state == AppState.PAUSED:
+		timer_label.text = "Пауза"
 	elif _hazard_phase == HazardPhase.WARNING:
 		timer_label.text = "Удар: %.1fс" % maxf(_hazard_timer, 0.0)
 	elif _hazard_phase == HazardPhase.COOLDOWN:
@@ -436,15 +667,7 @@ func _update_timer_label() -> void:
 
 
 func _check_and_save_best_score() -> void:
-	if _score > _best_score:
-		_best_score = _score
+	if _score > _settings.best_score:
+		_settings.best_score = _score
 		_is_new_record = true
-		var config: ConfigFile = ConfigFile.new()
-		config.set_value("progress", "best_score", _best_score)
-		config.save(SAVE_PATH)
-
-
-func _load_best_score() -> void:
-	var config: ConfigFile = ConfigFile.new()
-	if config.load(SAVE_PATH) == OK:
-		_best_score = int(config.get_value("progress", "best_score", 0))
+		_settings.save_all()
