@@ -128,6 +128,9 @@ func _ready() -> void:
 	_style_form_buttons()
 	_connect_signals()
 
+	if OS.has_feature("web"):
+		menu_quit_button.visible = false
+
 	_prepare_board_for_new_run()
 	_enter_main_menu()
 
