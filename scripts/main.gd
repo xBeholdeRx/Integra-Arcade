@@ -8,6 +8,7 @@ const START_CELL: Vector2i = Vector2i(3, 3)
 const WALL_COUNT: int = 6
 const TARGET_COIN_COUNT: int = 2
 const POINTS_PER_COIN: int = 10
+const MAX_MOVES_WITHOUT_COIN: int = 5
 const HAZARD_WARNING_DURATION: float = 1.5
 const HAZARD_COOLDOWN_DURATION: float = 0.45
 const SAVE_PATH: String = "user://save_data.cfg"
@@ -21,7 +22,7 @@ enum HazardPhase {
 @onready var board_view: BoardView = $BoardView
 @onready var score_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/ScoreLabel
 @onready var best_label: Label = $HUD/Panel/Margin/VBox/ScoreRow/BestLabel
-@onready var moves_label: Label = $HUD/Panel/Margin/VBox/InfoRow/MovesLabel
+@onready var coin_moves_label: Label = $HUD/Panel/Margin/VBox/InfoRow/CoinMovesLabel
 @onready var timer_label: Label = $HUD/Panel/Margin/VBox/InfoRow/TimerLabel
 @onready var form_label: Label = $HUD/Panel/Margin/VBox/FormLabel
 @onready var rook_button: Button = $HUD/Panel/Margin/VBox/FormButtons/RookButton
@@ -30,6 +31,7 @@ enum HazardPhase {
 @onready var restart_button: Button = $HUD/Panel/Margin/VBox/RestartButton
 
 @onready var game_over_overlay: Control = $GameOverOverlay
+@onready var game_over_reason_label: Label = $GameOverOverlay/Center/VBox/GameOverReasonLabel
 @onready var game_over_score_label: Label = $GameOverOverlay/Center/VBox/GameOverScoreLabel
 @onready var new_record_label: Label = $GameOverOverlay/Center/VBox/NewRecordLabel
 @onready var play_again_button: Button = $GameOverOverlay/Center/VBox/PlayAgainButton
@@ -44,6 +46,7 @@ var _score: int = 0
 var _best_score: int = 0
 var _is_new_record: bool = false
 var _moves_count: int = 0
+var _moves_left_for_coin: int = MAX_MOVES_WITHOUT_COIN
 var _is_game_over: bool = false
 
 var _hazard_phase: HazardPhase = HazardPhase.WAITING_FIRST_MOVE
@@ -122,6 +125,7 @@ func _start_new_run() -> void:
 	_score = 0
 	_is_new_record = false
 	_moves_count = 0
+	_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
 	_is_game_over = false
 	_hazard_phase = HazardPhase.WAITING_FIRST_MOVE
 	_hazard_timer = 0.0
@@ -188,7 +192,15 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 
 	_player_cell = target_cell
 	_moves_count += 1
-	_try_collect_coin_at_player()
+
+	if _try_collect_coin_at_player():
+		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
+	else:
+		_moves_left_for_coin -= 1
+		if _moves_left_for_coin <= 0:
+			_warning_cells.clear()
+			_trigger_game_over([], "Не взял монету за 5 ходов!")
+			return
 
 	# Запускаем цикл реалтайм-атак после первого хода игрока
 	if _hazard_phase == HazardPhase.WAITING_FIRST_MOVE:
@@ -198,14 +210,14 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	_refresh_state(true)
 
 
-func _try_collect_coin_at_player() -> void:
+func _try_collect_coin_at_player() -> bool:
 	var coin_index: int = _find_coin_index(_player_cell)
 	if coin_index == -1:
-		return
+		return false
 
 	var coin: CoinData = _coins[coin_index]
 	if coin.target_piece != _current_piece:
-		return
+		return false
 
 	_coins.remove_at(coin_index)
 	_score += POINTS_PER_COIN
@@ -216,6 +228,7 @@ func _try_collect_coin_at_player() -> void:
 	)
 	_check_and_save_best_score()
 	_spawn_coin()
+	return true
 
 
 func _find_coin_index(cell: Vector2i) -> int:
@@ -243,7 +256,7 @@ func _resolve_hazard_strike() -> void:
 	_warning_cells.clear()
 
 	if strike_cells.has(_player_cell):
-		_trigger_game_over(strike_cells)
+		_trigger_game_over(strike_cells, "Попал под красный удар!")
 		return
 
 	board_view.flash_strike(strike_cells, false)
@@ -252,12 +265,14 @@ func _resolve_hazard_strike() -> void:
 	_refresh_state(false)
 
 
-func _trigger_game_over(lethal_cells: Array[Vector2i]) -> void:
+func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 	_is_game_over = true
 	_check_and_save_best_score()
-	board_view.flash_strike(lethal_cells, true)
+	if not lethal_cells.is_empty():
+		board_view.flash_strike(lethal_cells, true)
 	_refresh_state(false)
 
+	game_over_reason_label.text = reason
 	game_over_score_label.text = "Счёт: %d  |  Рекорд: %d" % [_score, _best_score]
 	new_record_label.visible = _is_new_record
 	game_over_overlay.visible = true
@@ -338,8 +353,15 @@ func _refresh_state(animate_move: bool) -> void:
 func _update_hud() -> void:
 	score_label.text = "Очки: %d" % _score
 	best_label.text = "Рекорд: %d" % _best_score
-	moves_label.text = "Ходы: %d" % _moves_count
-	form_label.text = "Форма: %s" % ChessRules.get_piece_name(_current_piece)
+	coin_moves_label.text = "До монеты: %d" % _moves_left_for_coin
+	if _moves_left_for_coin <= 1:
+		coin_moves_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.35, 1.0))
+	elif _moves_left_for_coin == 2:
+		coin_moves_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.28, 1.0))
+	else:
+		coin_moves_label.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98, 1.0))
+
+	form_label.text = "Форма: %s  (ход %d)" % [ChessRules.get_piece_name(_current_piece), _moves_count]
 	form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(_current_piece))
 	_update_timer_label()
 
@@ -350,7 +372,7 @@ func _update_hud() -> void:
 
 func _update_timer_label() -> void:
 	if _is_game_over:
-		timer_label.text = "Удар!"
+		timer_label.text = "Стоп"
 	elif _hazard_phase == HazardPhase.WARNING:
 		timer_label.text = "Удар: %.1fс" % maxf(_hazard_timer, 0.0)
 	elif _hazard_phase == HazardPhase.COOLDOWN:
