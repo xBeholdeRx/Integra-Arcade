@@ -1353,7 +1353,9 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	else:
 		if not picked_artifact and not killed_phantom:
 			_sfx.play_move()
-		if not is_queen_free_move:
+		if killed_phantom and not is_queen_free_move:
+			_moves_since_last_coin = maxi(_moves_since_last_coin - 1, 0)
+		elif not is_queen_free_move:
 			if _moves_since_last_coin > COMBO_MAX_MOVES:
 				_combo = 0
 			_moves_left_for_coin -= 1
@@ -1798,6 +1800,7 @@ func _try_kill_phantom_at_player() -> bool:
 	var reward: int = _phantom.get_kill_reward()
 	var col: Color = Color(1.0, 0.84, 0.28, 1.0)
 	_score += reward
+	_moves_left_for_coin = mini(_moves_left_for_coin + 2, MAX_MOVES_WITHOUT_COIN)
 	_check_and_save_best_score()
 
 	_phantom = null
@@ -1810,7 +1813,7 @@ func _try_kill_phantom_at_player() -> bool:
 		board_view.trigger_shake(3.5, 0.14)
 	board_view.spawn_sparks(_player_cell, Color(1.0, 0.30, 0.42, 1.0), 16)
 	board_view.spawn_sparks(_player_cell, col, 10)
-	board_view.spawn_score_popup(_player_cell, "СРУБИЛ! +%d" % reward, col)
+	board_view.spawn_score_popup(_player_cell, "+%d +2х!" % reward, col)
 	return true
 
 
