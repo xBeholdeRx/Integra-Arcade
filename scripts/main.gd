@@ -192,6 +192,8 @@ var _current_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _valid_moves: Array[Vector2i] = []
 var _wall_cells: Array[Vector2i] = []
 var _pit_cells: Array[Vector2i] = []
+var _runner_next_walls: Array[Vector2i] = []
+var _runner_next_pits: Array[Vector2i] = []
 var _runner_rows_traveled: int = 0
 var _runner_world_scroll: int = 0
 var _runner_highest_world_y: int = 0
@@ -514,19 +516,23 @@ func _process(delta: float) -> void:
 			if _phantom_respawn_timer <= 0.0:
 				_try_spawn_phantom()
 
-	# Движение бесконечной дороги в режиме «Забег» (ускоряется с 1.0x до 1.5x!)
+	# Плавное непрерывное движение бесконечной дороги в режиме «Забег» (1.0x → 1.5x,
+	# с мягким ускорением камеры 2.6x если игрок рванул в верхние ряды y <= 2 — никаких резких рывков!)
 	if _is_runner and _app_state == AppState.PLAYING and _hazard_phase != HazardPhase.WAITING_FIRST_MOVE:
 		var row_interval: float = RunnerDirector.get_row_interval(_runner_rows_traveled)
-		_runner_scroll_accum += hazard_delta
-		var cliff_prog: float = clampf(_runner_scroll_accum / maxf(row_interval, 0.05), 0.0, 1.0)
-		board_view.set_runner_state(true, _pit_cells, cliff_prog)
-		if _hazard_phase == HazardPhase.COOLDOWN:
-			danger_bar.value = cliff_prog
-			if _is_duel:
-				duel_danger_bar.value = cliff_prog
-		if _runner_scroll_accum >= row_interval:
+		var catchup_mult: float = 2.6 if _player_cell.y <= 2 else 1.0
+		_runner_scroll_accum += hazard_delta * catchup_mult
+		while _runner_scroll_accum >= row_interval and _app_state == AppState.PLAYING:
 			_runner_scroll_accum -= row_interval
 			_advance_runner_row()
+			row_interval = RunnerDirector.get_row_interval(_runner_rows_traveled)
+		if _app_state == AppState.PLAYING:
+			var cliff_prog: float = clampf(_runner_scroll_accum / maxf(row_interval, 0.05), 0.0, 1.0)
+			board_view.set_runner_state(true, _pit_cells, cliff_prog, _runner_world_scroll, _runner_next_walls, _runner_next_pits)
+			if _hazard_phase == HazardPhase.COOLDOWN:
+				danger_bar.value = cliff_prog
+				if _is_duel:
+					duel_danger_bar.value = cliff_prog
 
 	if _is_duel:
 		_duel_sync_accum += delta
@@ -683,6 +689,8 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 	_max_combo = 0
 	_coins_collected = 0
 	_pit_cells.clear()
+	_runner_next_walls.clear()
+	_runner_next_pits.clear()
 	_runner_rows_traveled = 0
 	_runner_world_scroll = 0
 	_runner_highest_world_y = _board_size - 1 - _player_cell.y
@@ -733,6 +741,8 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 				if not _wall_cells.has(wc):
 					_wall_cells.append(wc)
 		_ensure_runner_coins(false, GUARANTEED_COIN_REACH_MOVES)
+		_generate_runner_lookahead_row()
+		board_view.set_runner_state(true, _pit_cells, 0.0, _runner_world_scroll, _runner_next_walls, _runner_next_pits)
 		if _is_duel:
 			board_view.show_arena_banner("ДУЭЛЬ: ЗАБЕГ!", "Беги вверх и набери больше соперника!")
 		else:
@@ -882,7 +892,7 @@ func _on_duel_started(match_seed: int, _is_host: bool, code: String, mode: Strin
 	opponent_board_view.clear_wave_visuals()
 	opponent_board_view.set_echo_preview([])
 	opponent_board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
-	opponent_board_view.set_runner_state(start_runner, _pit_cells, 0.0)
+	opponent_board_view.set_runner_state(start_runner, _pit_cells, 0.0, _runner_world_scroll, _runner_next_walls, _runner_next_pits)
 	opponent_board_view.clear_popups()
 	opponent_board_view.clear_banner()
 	opponent_board_view.set_artifact_and_buffs(null, false, false)
@@ -1078,6 +1088,9 @@ func _send_duel_snapshot() -> void:
 		"pt": _pack_cells(_pit_cells),
 		"rn": _is_runner,
 		"cp": cliff_prog,
+		"rs": _runner_world_scroll,
+		"nw": _pack_cells(_runner_next_walls),
+		"np": _pack_cells(_runner_next_pits),
 		"cs": coins_packed,
 		"ar": art_packed,
 		"wn": _pack_cells(_warning_cells),
@@ -1105,7 +1118,10 @@ func _on_opponent_state_received(data: Dictionary) -> void:
 	var opp_pits: Array[Vector2i] = _unpack_cells(data.get("pt", []))
 	var opp_runner: bool = bool(data.get("rn", false))
 	var opp_cliff: float = float(data.get("cp", 0.0))
-	opponent_board_view.set_runner_state(opp_runner, opp_pits, opp_cliff)
+	var opp_scroll: int = int(data.get("rs", 0))
+	var opp_nw: Array[Vector2i] = _unpack_cells(data.get("nw", []))
+	var opp_np: Array[Vector2i] = _unpack_cells(data.get("np", []))
+	opponent_board_view.set_runner_state(opp_runner, opp_pits, opp_cliff, opp_scroll, opp_nw, opp_np)
 	var opp_coins: Array[CoinData] = []
 	var raw_coins: Variant = data.get("cs", [])
 	if raw_coins is Array:
@@ -1855,10 +1871,19 @@ func _on_runner_player_stepped() -> void:
 		_score += gained_rows * 5
 		_check_and_save_best_score()
 
-	# Если игрок рванул далеко вперёд (в верхнюю треть доски) — дорога сразу подтягивается за ним!
-	while _player_cell.y <= 2 and _app_state == AppState.PLAYING:
-		_runner_scroll_accum = 0.0
-		_advance_runner_row()
+
+func _generate_runner_lookahead_row() -> void:
+	var shifted_walls: Array[Vector2i] = _shift_cells_down(_wall_cells)
+	var shifted_pits: Array[Vector2i] = _shift_cells_down(_pit_cells)
+	var row_data: Dictionary = RunnerDirector.generate_top_row(
+		_rng,
+		_runner_rows_traveled + 1,
+		shifted_walls,
+		shifted_pits,
+		_board_size
+	)
+	_runner_next_walls = row_data["walls"] as Array[Vector2i]
+	_runner_next_pits = row_data["pits"] as Array[Vector2i]
 
 
 func _advance_runner_row() -> void:
@@ -1905,12 +1930,20 @@ func _advance_runner_row() -> void:
 				_hazard_phase = HazardPhase.COOLDOWN
 				_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN
 
-	# Генерируем новый верхний ряд (y = 0) с BFS-гарантией проходимости
-	var row_data: Dictionary = RunnerDirector.generate_top_row(_rng, _runner_rows_traveled, _wall_cells, _pit_cells, _board_size)
-	for w: Vector2i in (row_data["walls"] as Array[Vector2i]):
-		_wall_cells.append(w)
-	for p: Vector2i in (row_data["pits"] as Array[Vector2i]):
-		_pit_cells.append(p)
+	# Вдвигаем предзагруженный верхний ряд (y = -1 → y = 0) без визуального скачка!
+	if _runner_next_walls.is_empty() and _runner_next_pits.is_empty():
+		var row_data: Dictionary = RunnerDirector.generate_top_row(_rng, _runner_rows_traveled, _wall_cells, _pit_cells, _board_size)
+		for w: Vector2i in (row_data["walls"] as Array[Vector2i]):
+			_wall_cells.append(w)
+		for p: Vector2i in (row_data["pits"] as Array[Vector2i]):
+			_pit_cells.append(p)
+	else:
+		for w: Vector2i in _runner_next_walls:
+			_wall_cells.append(w)
+		for p: Vector2i in _runner_next_pits:
+			_pit_cells.append(p)
+
+	_generate_runner_lookahead_row()
 
 	# Проверка падения с обрыва снизу (до спавна монет, чтобы BFS считался от живой позиции игрока!)
 	if _player_cell.y >= _board_size:
@@ -1921,7 +1954,7 @@ func _advance_runner_row() -> void:
 		else:
 			_player_cell.y = _board_size - 1
 			_sync_phantom_visuals()
-			board_view.set_runner_state(true, _pit_cells, 1.0)
+			board_view.set_runner_state(true, _pit_cells, 1.0, _runner_world_scroll, _runner_next_walls, _runner_next_pits)
 			_trigger_game_over([], "Упал с обрыва! Пройдено: %dм" % _runner_rows_traveled)
 			return
 
@@ -1935,8 +1968,9 @@ func _advance_runner_row() -> void:
 		_spawn_runner_enemy_in_row(0)
 		_runner_next_enemy_row = _runner_rows_traveled + 18
 
+	var post_prog: float = clampf(_runner_scroll_accum / maxf(RunnerDirector.get_row_interval(_runner_rows_traveled), 0.05), 0.0, 1.0)
 	_sync_phantom_visuals()
-	board_view.set_runner_state(true, _pit_cells, 0.0)
+	board_view.set_runner_state(true, _pit_cells, post_prog, _runner_world_scroll, _runner_next_walls, _runner_next_pits)
 	_refresh_state(false)
 	_send_duel_snapshot()
 

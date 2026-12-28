@@ -54,6 +54,9 @@ var _wall_cells: Array[Vector2i] = []
 var _pit_cells: Array[Vector2i] = []
 var _is_runner: bool = false
 var _runner_cliff_progress: float = 0.0
+var _runner_world_scroll: int = 0
+var _runner_next_walls: Array[Vector2i] = []
+var _runner_next_pits: Array[Vector2i] = []
 var _coins: Array[CoinData] = []
 var _artifact: ArtifactData
 var _has_shield: bool = false
@@ -67,7 +70,7 @@ var _phantom_cell: Vector2i = Vector2i(-1, -1)
 var _phantom_type: PhantomEnemy.EnemyType = PhantomEnemy.EnemyType.ROOK
 var _phantom_attack_cells: Array[Vector2i] = []
 var _phantom_progress: float = 0.0
-var _phantom_visual_pos: Vector2 = Vector2.ZERO
+var _phantom_dash_offset: Vector2 = Vector2.ZERO
 var _phantom_tween: Tween
 var _phantom_afterimages: Array[Dictionary] = []
 var _shards: Array[Dictionary] = []
@@ -82,7 +85,7 @@ var _is_interactive: bool = true
 var _hovered_cell: Vector2i = Vector2i(-1, -1)
 var _last_touch_ms: int = -1000
 
-var _player_visual_pos: Vector2 = Vector2.ZERO
+var _player_dash_offset: Vector2 = Vector2.ZERO
 var _move_tween: Tween
 var _piece_scale: float = 1.0
 var _bounce_tween: Tween
@@ -91,6 +94,10 @@ var _strike_tween: Tween
 var _popups: Array[Dictionary] = []
 var _sparks: Array[Dictionary] = []
 var _afterimages: Array[Dictionary] = []
+
+var _clip_box: Control
+var _world_drawer: Node2D
+var _overlay_drawer: Node2D
 
 var _base_position: Vector2 = Vector2.ZERO
 var _shake_time: float = 0.0
@@ -109,9 +116,50 @@ func _ready() -> void:
 	_base_position = position
 	_shake_rng.randomize()
 	_load_assets()
+	_setup_render_layers()
 	_recompute_board_metrics()
-	_player_visual_pos = grid_to_local_center(_player_cell)
+	_redraw_all()
+
+
+func _setup_render_layers() -> void:
+	_clip_box = Control.new()
+	_clip_box.name = "BoardClipBox"
+	_clip_box.clip_contents = true
+	_clip_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_clip_box)
+
+	_world_drawer = Node2D.new()
+	_world_drawer.name = "WorldDrawer"
+	_clip_box.add_child(_world_drawer)
+	_world_drawer.draw.connect(_on_world_drawer_draw)
+
+	_overlay_drawer = Node2D.new()
+	_overlay_drawer.name = "OverlayDrawer"
+	add_child(_overlay_drawer)
+	_overlay_drawer.draw.connect(_on_overlay_drawer_draw)
+
+
+func _redraw_all() -> void:
+	if _world_drawer != null:
+		_world_drawer.position = Vector2(0.0, _get_runner_scroll_px())
+		_world_drawer.queue_redraw()
+	if _overlay_drawer != null:
+		_overlay_drawer.queue_redraw()
 	queue_redraw()
+
+
+func _get_runner_scroll_px() -> float:
+	if not _is_runner:
+		return 0.0
+	return _runner_cliff_progress * float(TILE_SIZE)
+
+
+func _cell_to_board_pos(cell: Vector2i) -> Vector2:
+	return Vector2(float(cell.x * TILE_SIZE), float(cell.y * TILE_SIZE))
+
+
+func _cell_to_board_center(cell: Vector2i) -> Vector2:
+	return _cell_to_board_pos(cell) + Vector2(TILE_SIZE * 0.5, TILE_SIZE * 0.5)
 
 
 func _load_assets() -> void:
@@ -160,6 +208,9 @@ func _recompute_board_metrics() -> void:
 	_board_pixel_size = _board_size * TILE_SIZE
 	var pad: float = float(MAX_ARENA_PIXELS - _board_pixel_size) * 0.5
 	_board_offset = Vector2(floorf(pad), floorf(pad))
+	if _clip_box != null:
+		_clip_box.position = _board_offset
+		_clip_box.size = Vector2(float(_board_pixel_size), float(_board_pixel_size))
 
 
 func _process(delta: float) -> void:
@@ -235,8 +286,14 @@ func _process(delta: float) -> void:
 	if _banner_time > 0.0:
 		_banner_time = maxf(_banner_time - delta, 0.0)
 
-	# Перерисовываем каждый кадр ради живых угловых факелов, покачивания монет и бликов
-	queue_redraw()
+	# На ПК при плавном скролле «Забега» обновляем подсветку клетки под неподвижным курсором
+	if _is_runner and _is_interactive and not _is_game_over and (Time.get_ticks_msec() - _last_touch_ms >= 500):
+		var m_cell: Vector2i = local_to_grid(get_local_mouse_position())
+		if m_cell != _hovered_cell:
+			_hovered_cell = m_cell
+
+	# Перерисовываем каждый кадр ради плавного скролла, покачивания монет и бликов
+	_redraw_all()
 
 
 func set_layout(pos: Vector2, view_scale: float, interactive: bool) -> void:
@@ -246,7 +303,7 @@ func set_layout(pos: Vector2, view_scale: float, interactive: bool) -> void:
 	_is_interactive = interactive
 	if not _is_interactive:
 		_hovered_cell = Vector2i(-1, -1)
-	queue_redraw()
+	_redraw_all()
 
 
 func set_board_state(
@@ -263,7 +320,7 @@ func set_board_state(
 ) -> void:
 	var resized: bool = board_size != _board_size
 	var moved: bool = player_cell != _player_cell
-	var prev_pos: Vector2 = _player_visual_pos
+	var prev_visual: Vector2 = _cell_to_board_center(_player_cell) + _player_dash_offset
 
 	_board_size = board_size
 	_recompute_board_metrics()
@@ -276,22 +333,24 @@ func set_board_state(
 	_warning_progress = clampf(warning_progress, 0.0, 1.0)
 	_is_game_over = is_game_over
 
-	var target_pos: Vector2 = grid_to_local_center(_player_cell)
+	var target_center: Vector2 = _cell_to_board_center(_player_cell)
 	if resized or not animate_move:
-		if _move_tween != null and _move_tween.is_running():
-			_move_tween.kill()
-		_player_visual_pos = target_pos
+		if not (_is_runner and moved and not resized and _move_tween != null and _move_tween.is_running()):
+			if _move_tween != null and _move_tween.is_running():
+				_move_tween.kill()
+			_player_dash_offset = Vector2.ZERO
 	elif moved:
-		_spawn_dash_afterimages(prev_pos, target_pos, _player_piece)
+		_spawn_dash_afterimages(prev_visual, target_center, _player_piece)
 		if _move_tween != null and _move_tween.is_running():
 			_move_tween.kill()
+		_player_dash_offset = prev_visual - target_center
 		_move_tween = create_tween()
 		_move_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		_move_tween.tween_method(_set_player_visual_pos, _player_visual_pos, target_pos, 0.10)
+		_move_tween.tween_method(_set_player_dash_offset, _player_dash_offset, Vector2.ZERO, 0.10)
 	elif _move_tween == null or not _move_tween.is_running():
-		_player_visual_pos = target_pos
+		_player_dash_offset = Vector2.ZERO
 
-	queue_redraw()
+	_redraw_all()
 
 
 func _spawn_dash_afterimages(from_pos: Vector2, to_pos: Vector2, piece: ChessRules.PieceType) -> void:
@@ -311,7 +370,7 @@ func _spawn_dash_afterimages(from_pos: Vector2, to_pos: Vector2, piece: ChessRul
 
 func set_warning_progress(progress: float) -> void:
 	_warning_progress = clampf(progress, 0.0, 1.0)
-	queue_redraw()
+	_redraw_all()
 
 
 func set_artifact_and_buffs(artifact: ArtifactData, has_shield: bool, slow_active: bool, teleport_targeting: bool = false) -> void:
@@ -319,19 +378,50 @@ func set_artifact_and_buffs(artifact: ArtifactData, has_shield: bool, slow_activ
 	_has_shield = has_shield
 	_slow_active = slow_active
 	_teleport_targeting = teleport_targeting
-	queue_redraw()
+	_redraw_all()
 
 
 func set_echo_preview(cells: Array[Vector2i]) -> void:
 	_echo_preview_cells = cells.duplicate()
-	queue_redraw()
+	_redraw_all()
 
 
-func set_runner_state(is_runner: bool, pit_cells: Array[Vector2i], cliff_progress: float) -> void:
+func set_runner_state(
+	is_runner: bool,
+	pit_cells: Array[Vector2i],
+	cliff_progress: float,
+	world_scroll: int = -1,
+	next_walls: Array[Vector2i] = [],
+	next_pits: Array[Vector2i] = []
+) -> void:
+	var prev_scroll: int = _runner_world_scroll
 	_is_runner = is_runner
 	_pit_cells = pit_cells.duplicate()
 	_runner_cliff_progress = clampf(cliff_progress, 0.0, 1.0)
-	queue_redraw()
+	if not is_runner:
+		_runner_world_scroll = 0
+		_runner_next_walls.clear()
+		_runner_next_pits.clear()
+	else:
+		if world_scroll >= 0:
+			var delta_rows: int = world_scroll - prev_scroll
+			_runner_world_scroll = world_scroll
+			if delta_rows > 0 and delta_rows <= 4:
+				_shift_world_fx_down(float(delta_rows * TILE_SIZE))
+		_runner_next_walls = next_walls.duplicate()
+		_runner_next_pits = next_pits.duplicate()
+	_redraw_all()
+
+
+func _shift_world_fx_down(dy: float) -> void:
+	for sp: Dictionary in _sparks:
+		sp["pos"] = (sp["pos"] as Vector2) + Vector2(0.0, dy)
+	for sh: Dictionary in _shards:
+		sh["pos"] = (sh["pos"] as Vector2) + Vector2(0.0, dy)
+	for g: Dictionary in _afterimages:
+		g["pos"] = (g["pos"] as Vector2) + Vector2(0.0, dy)
+	for pg: Dictionary in _phantom_afterimages:
+		pg["pos"] = (pg["pos"] as Vector2) + Vector2(0.0, dy)
 
 
 func set_phantom_visuals(
@@ -343,7 +433,7 @@ func set_phantom_visuals(
 ) -> void:
 	var was_active: bool = _phantom_active
 	var prev_cell: Vector2i = _phantom_cell
-	var prev_pos: Vector2 = _phantom_visual_pos
+	var prev_visual: Vector2 = _cell_to_board_center(_phantom_cell) + _phantom_dash_offset
 
 	_phantom_active = active
 	_phantom_cell = cell
@@ -354,29 +444,35 @@ func set_phantom_visuals(
 	if not active:
 		if _phantom_tween != null and _phantom_tween.is_running():
 			_phantom_tween.kill()
-		queue_redraw()
+		_phantom_dash_offset = Vector2.ZERO
+		_redraw_all()
 		return
 
-	var target_pos: Vector2 = grid_to_local_center(_phantom_cell)
+	var target_center: Vector2 = _cell_to_board_center(_phantom_cell)
+	var is_runner_scroll_step: bool = _is_runner and was_active and (cell == prev_cell + Vector2i(0, 1))
 	if not was_active:
 		if _phantom_tween != null and _phantom_tween.is_running():
 			_phantom_tween.kill()
-		_phantom_visual_pos = target_pos
+		_phantom_dash_offset = Vector2.ZERO
+	elif is_runner_scroll_step:
+		# Плавный скролл дороги вниз — враг едет вместе с клеткой без ложного рывка!
+		pass
 	elif cell != prev_cell:
-		_spawn_phantom_afterimages(prev_pos, target_pos, _phantom_type)
+		_spawn_phantom_afterimages(prev_visual, target_center, _phantom_type)
 		if _phantom_tween != null and _phantom_tween.is_running():
 			_phantom_tween.kill()
+		_phantom_dash_offset = prev_visual - target_center
 		_phantom_tween = create_tween()
 		_phantom_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		_phantom_tween.tween_method(_set_phantom_visual_pos, _phantom_visual_pos, target_pos, 0.14)
+		_phantom_tween.tween_method(_set_phantom_dash_offset, _phantom_dash_offset, Vector2.ZERO, 0.14)
 	elif _phantom_tween == null or not _phantom_tween.is_running():
-		_phantom_visual_pos = target_pos
-	queue_redraw()
+		_phantom_dash_offset = Vector2.ZERO
+	_redraw_all()
 
 
-func _set_phantom_visual_pos(pos: Vector2) -> void:
-	_phantom_visual_pos = pos
-	queue_redraw()
+func _set_phantom_dash_offset(offset: Vector2) -> void:
+	_phantom_dash_offset = offset
+	_redraw_all()
 
 
 func _spawn_phantom_afterimages(from_pos: Vector2, to_pos: Vector2, enemy_type: PhantomEnemy.EnemyType) -> void:
@@ -393,7 +489,7 @@ func _spawn_phantom_afterimages(from_pos: Vector2, to_pos: Vector2, enemy_type: 
 
 
 func spawn_obsidian_shards(cell: Vector2i, count: int = 18) -> void:
-	var origin: Vector2 = grid_to_local_center(cell)
+	var origin: Vector2 = _cell_to_board_center(cell)
 	for _i: int in range(count):
 		var angle: float = _shake_rng.randf_range(0.0, TAU)
 		var speed: float = _shake_rng.randf_range(45.0, 135.0)
@@ -412,7 +508,7 @@ func spawn_obsidian_shards(cell: Vector2i, count: int = 18) -> void:
 			"life": life,
 			"max_life": life,
 		})
-	queue_redraw()
+	_redraw_all()
 
 
 func set_wave_visuals(
@@ -430,7 +526,7 @@ func set_wave_visuals(
 	for bc: Vector2i in _wave_burning_cells:
 		if _shake_rng.randf() < 0.45:
 			spawn_sparks(bc, Color(1.0, 0.55, 0.20, 1.0), 2)
-	queue_redraw()
+	_redraw_all()
 
 
 func clear_wave_visuals() -> void:
@@ -439,7 +535,7 @@ func clear_wave_visuals() -> void:
 	_wave_burning_cells.clear()
 	_wave_trail_cells.clear()
 	_wave_direction = Vector2i.ZERO
-	queue_redraw()
+	_redraw_all()
 
 
 func show_arena_banner(title: String, subtitle: String) -> void:
@@ -447,12 +543,12 @@ func show_arena_banner(title: String, subtitle: String) -> void:
 	_banner_subtitle = subtitle
 	_banner_duration = 1.5
 	_banner_time = _banner_duration
-	queue_redraw()
+	_redraw_all()
 
 
 func clear_banner() -> void:
 	_banner_time = 0.0
-	queue_redraw()
+	_redraw_all()
 
 
 func spawn_score_popup(cell: Vector2i, text: String, color: Color) -> void:
@@ -463,7 +559,7 @@ func spawn_score_popup(cell: Vector2i, text: String, color: Color) -> void:
 		"life": 0.65,
 		"max_life": 0.65,
 	})
-	queue_redraw()
+	_redraw_all()
 
 
 func clear_popups() -> void:
@@ -474,7 +570,7 @@ func clear_popups() -> void:
 	_phantom_afterimages.clear()
 	_shake_time = 0.0
 	position = _base_position
-	queue_redraw()
+	_redraw_all()
 
 
 func trigger_shake(intensity: float, duration: float) -> void:
@@ -487,14 +583,14 @@ func trigger_transform_bounce() -> void:
 	if _bounce_tween != null and _bounce_tween.is_running():
 		_bounce_tween.kill()
 	_piece_scale = 1.25
-	queue_redraw()
+	_redraw_all()
 	_bounce_tween = create_tween()
 	_bounce_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_bounce_tween.tween_method(_set_piece_scale, 1.25, 1.0, 0.14)
 
 
 func spawn_sparks(cell: Vector2i, color: Color, count: int = 12) -> void:
-	var origin: Vector2 = grid_to_local_center(cell)
+	var origin: Vector2 = _cell_to_board_center(cell)
 	for _i: int in range(count):
 		var angle: float = _shake_rng.randf_range(0.0, TAU)
 		var speed: float = _shake_rng.randf_range(35.0, 105.0)
@@ -508,7 +604,7 @@ func spawn_sparks(cell: Vector2i, color: Color, count: int = 12) -> void:
 			"life": life,
 			"max_life": life,
 		})
-	queue_redraw()
+	_redraw_all()
 
 
 func flash_strike(cells: Array[Vector2i], keep_visible: bool = false) -> void:
@@ -518,14 +614,14 @@ func flash_strike(cells: Array[Vector2i], keep_visible: bool = false) -> void:
 
 	if _strike_cells.is_empty():
 		_strike_alpha = 0.0
-		queue_redraw()
+		_redraw_all()
 		return
 
 	_strike_alpha = 1.0
 	for sc: Vector2i in _strike_cells:
 		if _shake_rng.randf() < 0.35:
 			spawn_sparks(sc, Color(1.0, 0.42, 0.22, 1.0), 3)
-	queue_redraw()
+	_redraw_all()
 
 	if not keep_visible:
 		_strike_tween = create_tween()
@@ -538,11 +634,11 @@ func clear_strike() -> void:
 		_strike_tween.kill()
 	_strike_cells.clear()
 	_strike_alpha = 0.0
-	queue_redraw()
+	_redraw_all()
 
 
 func grid_to_local_pos(cell: Vector2i) -> Vector2:
-	return _board_offset + Vector2(float(cell.x * TILE_SIZE), float(cell.y * TILE_SIZE))
+	return _board_offset + Vector2(float(cell.x * TILE_SIZE), float(cell.y * TILE_SIZE) + _get_runner_scroll_px())
 
 
 func grid_to_local_center(cell: Vector2i) -> Vector2:
@@ -556,7 +652,9 @@ func local_to_grid(local_pos: Vector2) -> Vector2i:
 	if rel.x >= float(_board_pixel_size) or rel.y >= float(_board_pixel_size):
 		return Vector2i(-1, -1)
 	var gx: int = clampi(floori(rel.x / float(TILE_SIZE)), 0, _board_size - 1)
-	var gy: int = clampi(floori(rel.y / float(TILE_SIZE)), 0, _board_size - 1)
+	var gy: int = floori((rel.y - _get_runner_scroll_px()) / float(TILE_SIZE))
+	if gy < 0 or gy >= _board_size:
+		return Vector2i(-1, -1)
 	return Vector2i(gx, gy)
 
 
@@ -567,21 +665,21 @@ func _has_matching_coin_at(cell: Vector2i) -> bool:
 	return false
 
 
-func _set_player_visual_pos(pos: Vector2) -> void:
-	_player_visual_pos = pos
-	queue_redraw()
+func _set_player_dash_offset(offset: Vector2) -> void:
+	_player_dash_offset = offset
+	_redraw_all()
 
 
 func _set_piece_scale(val: float) -> void:
 	_piece_scale = val
-	queue_redraw()
+	_redraw_all()
 
 
 func _set_strike_alpha(alpha: float) -> void:
 	_strike_alpha = alpha
 	if _strike_alpha <= 0.01:
 		_strike_cells.clear()
-	queue_redraw()
+	_redraw_all()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -624,7 +722,7 @@ func _draw() -> void:
 	var by: float = _board_offset.y
 	var bs: float = float(_board_pixel_size)
 
-	# 1. Глубокая тень каменного алтаря + резная рамка с бронзовой окантовкой
+	# 1. Глубокая тень каменного алтаря + резная рамка с бронзовой окантовкой (под областью обрезки)
 	draw_rect(Rect2(bx - 5.0, by - 4.0, bs + 14.0, bs + 14.0), COLOR_ALTAR_SHADOW, true)
 	draw_rect(Rect2(bx - 7.0, by - 7.0, bs + 14.0, bs + 14.0), COLOR_ALTAR_OUTER, true)
 	draw_rect(Rect2(bx - 6.0, by - 6.0, bs + 12.0, bs + 12.0), COLOR_ALTAR_BEVEL, false, 2.0)
@@ -632,57 +730,81 @@ func _draw() -> void:
 	draw_rect(Rect2(bx - 4.0, by - 4.0, bs + 8.0, bs + 8.0), trim_col, false, 1.0)
 	draw_rect(Rect2(bx - 2.0, by - 2.0, bs + 4.0, bs + 4.0), COLOR_ALTAR_INNER, true)
 
-	# 2. Вариативные каменные плиты подземелья (+ дыры в полу и обрывающийся тыл в режиме «Забег»)
-	for y: int in range(_board_size):
-		for x: int in range(_board_size):
-			var cell: Vector2i = Vector2i(x, y)
-			var pos: Vector2 = grid_to_local_pos(cell)
-			if _pit_cells.has(cell):
-				# Бездна / провал в полу (перепрыгивает только Конь или Телепорт!)
-				draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), float(TILE_SIZE)), Color(0.025, 0.028, 0.042, 1.0), true)
-				draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), 5.0), Color(0.14, 0.16, 0.21, 1.0), true)
-				draw_rect(Rect2(pos.x + 1.0, pos.y + 5.0, float(TILE_SIZE - 2), 3.0), Color(0.07, 0.08, 0.11, 1.0), true)
-				draw_rect(Rect2(pos.x + 1.0, pos.y + 1.0, float(TILE_SIZE - 2), float(TILE_SIZE - 2)), Color(0.01, 0.01, 0.02, 0.9), false, 2.0)
-				draw_line(pos + Vector2(6.0, 14.0), pos + Vector2(14.0, 22.0), Color(0.08, 0.09, 0.13, 0.7), 1.5)
-				draw_line(pos + Vector2(24.0, 12.0), pos + Vector2(18.0, 24.0), Color(0.08, 0.09, 0.13, 0.7), 1.5)
-				continue
-
-			var draw_pos: Vector2 = pos
-			var is_crumbling_row: bool = _is_runner and (y == _board_size - 1)
-			if is_crumbling_row and _runner_cliff_progress > 0.50:
-				var j: float = (_runner_cliff_progress - 0.50) * 3.0
-				draw_pos.y += roundf(sin(_anim_time * 38.0 + float(x) * 1.7) * j)
-
-			var variant: int = (x * 7 + y * 13 + x * y) % 3
-			var is_light: bool = (x + y) % 2 == 0
-			var tex_list: Array[Texture2D] = _tex_tiles_light if is_light else _tex_tiles_dark
-			if not tex_list.is_empty():
-				draw_texture_rect(tex_list[variant % tex_list.size()], Rect2(draw_pos.x, draw_pos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
-
-			if is_crumbling_row:
-				var cliff_a: float = 0.12 + 0.38 * _runner_cliff_progress
-				draw_rect(Rect2(draw_pos.x, draw_pos.y, float(TILE_SIZE), float(TILE_SIZE)), Color(0.84, 0.12, 0.18, cliff_a), true)
-				draw_rect(Rect2(draw_pos.x, draw_pos.y + float(TILE_SIZE - 4), float(TILE_SIZE), 4.0), Color(0.02, 0.02, 0.035, 0.92), true)
-				draw_line(draw_pos + Vector2(4.0, 22.0), draw_pos + Vector2(16.0, 28.0), Color(0.03, 0.03, 0.05, 0.85), 2.0)
-				draw_line(draw_pos + Vector2(26.0, 18.0), draw_pos + Vector2(18.0, 29.0), Color(0.03, 0.03, 0.05, 0.85), 2.0)
-
-	# 2б. Полоса прогресса обрыва под нижней гранью арены в «Забеге»
+	# Полоса прогресса обрыва под нижней гранью арены в «Забеге»
 	if _is_runner:
 		var cliff_bar_y: float = by + bs + 1.0
 		draw_rect(Rect2(bx, cliff_bar_y, bs, 3.0), Color(0.06, 0.06, 0.09, 0.95), true)
 		draw_rect(Rect2(bx, cliff_bar_y, roundf(bs * _runner_cliff_progress), 3.0), Color(0.92, 0.18, 0.24, 0.95), true)
 
-	# 3. Падающие тени от каменных колонн на пол
-	for wall_cell: Vector2i in _wall_cells:
-		var wpos: Vector2 = grid_to_local_pos(wall_cell)
-		draw_rect(Rect2(wpos.x + 5.0, wpos.y + 27.0, 26.0, 7.0), COLOR_CAST_SHADOW, true)
 
-	# 4. Каменные колонны (2 варианта: с золотой руной и треснувший со мхом)
+func _on_world_drawer_draw() -> void:
+	var d: Node2D = _world_drawer
+	if d == null:
+		return
+	var bs: float = float(_board_pixel_size)
+	var world_scroll_offset: int = _runner_world_scroll if _is_runner else 0
+
+	# 2. Вариативные каменные плиты (+ предзагруженный верхний ряд y = -1 для бесшовного въезда!)
+	var start_y: int = -1 if _is_runner else 0
+	for y: int in range(start_y, _board_size):
+		for x: int in range(_board_size):
+			var cell: Vector2i = Vector2i(x, y)
+			var pos: Vector2 = _cell_to_board_pos(cell)
+			var is_lookahead: bool = (y == -1)
+			var is_pit: bool = _runner_next_pits.has(Vector2i(x, 0)) if is_lookahead else _pit_cells.has(cell)
+
+			if is_pit:
+				# Бездна / провал в полу (перепрыгивает только Конь или Телепорт!)
+				d.draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), float(TILE_SIZE)), Color(0.025, 0.028, 0.042, 1.0), true)
+				d.draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), 5.0), Color(0.14, 0.16, 0.21, 1.0), true)
+				d.draw_rect(Rect2(pos.x + 1.0, pos.y + 5.0, float(TILE_SIZE - 2), 3.0), Color(0.07, 0.08, 0.11, 1.0), true)
+				d.draw_rect(Rect2(pos.x + 1.0, pos.y + 1.0, float(TILE_SIZE - 2), float(TILE_SIZE - 2)), Color(0.01, 0.01, 0.02, 0.9), false, 2.0)
+				d.draw_line(pos + Vector2(6.0, 14.0), pos + Vector2(14.0, 22.0), Color(0.08, 0.09, 0.13, 0.7), 1.5)
+				d.draw_line(pos + Vector2(24.0, 12.0), pos + Vector2(18.0, 24.0), Color(0.08, 0.09, 0.13, 0.7), 1.5)
+				continue
+
+			var draw_pos: Vector2 = pos
+			var is_crumbling_row: bool = _is_runner and (y == _board_size - 1)
+			if is_crumbling_row and _runner_cliff_progress > 0.55:
+				var j: float = (_runner_cliff_progress - 0.55) * 2.2
+				draw_pos.x += sin(_anim_time * 36.0 + float(x) * 1.7) * j
+
+			var wy: int = y - world_scroll_offset
+			var variant: int = posmod(x * 7 + wy * 13 + x * wy, 3)
+			var is_light: bool = posmod(x + wy, 2) == 0
+			var tex_list: Array[Texture2D] = _tex_tiles_light if is_light else _tex_tiles_dark
+			if not tex_list.is_empty():
+				d.draw_texture_rect(tex_list[variant % tex_list.size()], Rect2(draw_pos.x, draw_pos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
+
+			if is_crumbling_row:
+				var cliff_a: float = 0.14 + 0.40 * _runner_cliff_progress
+				d.draw_rect(Rect2(draw_pos.x, draw_pos.y, float(TILE_SIZE), float(TILE_SIZE)), Color(0.84, 0.12, 0.18, cliff_a), true)
+				d.draw_rect(Rect2(draw_pos.x, draw_pos.y + float(TILE_SIZE - 4), float(TILE_SIZE), 4.0), Color(0.02, 0.02, 0.035, 0.92), true)
+				d.draw_line(draw_pos + Vector2(4.0, 22.0), draw_pos + Vector2(16.0, 28.0), Color(0.03, 0.03, 0.05, 0.85), 2.0)
+				d.draw_line(draw_pos + Vector2(26.0, 18.0), draw_pos + Vector2(18.0, 29.0), Color(0.03, 0.03, 0.05, 0.85), 2.0)
+
+	# 3. Падающие тени от каменных колонн на пол (+ предзагруженный ряд y = -1)
+	if _is_runner:
+		for nw: Vector2i in _runner_next_walls:
+			var nw_pos: Vector2 = _cell_to_board_pos(Vector2i(nw.x, -1))
+			d.draw_rect(Rect2(nw_pos.x + 5.0, nw_pos.y + 27.0, 26.0, 7.0), COLOR_CAST_SHADOW, true)
 	for wall_cell: Vector2i in _wall_cells:
-		var wpos: Vector2 = grid_to_local_pos(wall_cell)
-		if not _tex_walls.is_empty():
-			var w_var: int = (wall_cell.x * 5 + wall_cell.y * 11) % _tex_walls.size()
-			draw_texture_rect(_tex_walls[w_var], Rect2(wpos.x, wpos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
+		var wpos: Vector2 = _cell_to_board_pos(wall_cell)
+		d.draw_rect(Rect2(wpos.x + 5.0, wpos.y + 27.0, 26.0, 7.0), COLOR_CAST_SHADOW, true)
+
+	# 4. Каменные колонны (стабильная вариация по world_y — без мерцания при скролле!)
+	if not _tex_walls.is_empty():
+		if _is_runner:
+			for nw: Vector2i in _runner_next_walls:
+				var nw_pos: Vector2 = _cell_to_board_pos(Vector2i(nw.x, -1))
+				var n_wy: int = -1 - world_scroll_offset
+				var nw_var: int = posmod(nw.x * 5 + n_wy * 11, _tex_walls.size())
+				d.draw_texture_rect(_tex_walls[nw_var], Rect2(nw_pos.x, nw_pos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
+		for wall_cell: Vector2i in _wall_cells:
+			var wpos: Vector2 = _cell_to_board_pos(wall_cell)
+			var w_wy: int = wall_cell.y - world_scroll_offset
+			var w_var: int = posmod(wall_cell.x * 5 + w_wy * 11, _tex_walls.size())
+			d.draw_texture_rect(_tex_walls[w_var], Rect2(wpos.x, wpos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
 
 	# 5. Красные рунные ловушки (пиксельный сигил + зарядка + пульсация перед ударом)
 	var inner_max: float = float(TILE_SIZE - 6)
@@ -690,23 +812,23 @@ func _draw() -> void:
 	var urgent_pulse: float = 1.0 if _warning_progress < 0.7 else (0.75 + 0.25 * sin(_anim_time * 24.0))
 
 	for warn_cell: Vector2i in _warning_cells:
-		var wpos: Vector2 = grid_to_local_pos(warn_cell)
-		var center: Vector2 = grid_to_local_center(warn_cell)
-		draw_rect(Rect2(wpos.x + 1.0, wpos.y + 1.0, float(TILE_SIZE - 2), float(TILE_SIZE - 2)), COLOR_WARNING_BG, true)
+		var wpos: Vector2 = _cell_to_board_pos(warn_cell)
+		var center: Vector2 = _cell_to_board_center(warn_cell)
+		d.draw_rect(Rect2(wpos.x + 1.0, wpos.y + 1.0, float(TILE_SIZE - 2), float(TILE_SIZE - 2)), COLOR_WARNING_BG, true)
 		var charge_col: Color = Color(
 			COLOR_WARNING_CHARGE.r,
 			COLOR_WARNING_CHARGE.g,
 			COLOR_WARNING_CHARGE.b,
 			COLOR_WARNING_CHARGE.a * (0.45 + 0.55 * _warning_progress) * urgent_pulse
 		)
-		draw_rect(
+		d.draw_rect(
 			Rect2(roundf(center.x - charge_size * 0.5), roundf(center.y - charge_size * 0.5), charge_size, charge_size),
 			charge_col,
 			true
 		)
 		if _tex_hazard_rune != null:
 			var sigil_tint: Color = Color(1.0, 0.85 + 0.15 * _warning_progress, 0.85, (0.55 + 0.45 * _warning_progress) * urgent_pulse)
-			draw_texture_rect(_tex_hazard_rune, Rect2(wpos.x, wpos.y, float(TILE_SIZE), float(TILE_SIZE)), false, sigil_tint)
+			d.draw_texture_rect(_tex_hazard_rune, Rect2(wpos.x, wpos.y, float(TILE_SIZE), float(TILE_SIZE)), false, sigil_tint)
 
 	# 5а. Предпросмотр Эхо-удара (вторая волна со сдвигом на 1 клетку — янтарные уголки + "II")
 	if not _echo_preview_cells.is_empty():
@@ -714,11 +836,11 @@ func _draw() -> void:
 		var echo_col: Color = Color(0.92, 0.44, 0.08, echo_a)
 		var echo_font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
 		for ecell: Vector2i in _echo_preview_cells:
-			var epos: Vector2 = grid_to_local_pos(ecell)
-			draw_rect(Rect2(epos.x + 2.0, epos.y + 2.0, 28.0, 28.0), Color(0.92, 0.48, 0.10, 0.18), true)
-			_draw_corner_brackets(epos, 3.0, 5.0, echo_col)
-			draw_string(echo_font, epos + Vector2(21.0, 12.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.18, 0.08, 0.04, echo_a))
-			draw_string(echo_font, epos + Vector2(20.0, 11.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.88, 0.45, echo_a))
+			var epos: Vector2 = _cell_to_board_pos(ecell)
+			d.draw_rect(Rect2(epos.x + 2.0, epos.y + 2.0, 28.0, 28.0), Color(0.92, 0.48, 0.10, 0.18), true)
+			_draw_corner_brackets(d, epos, 3.0, 5.0, echo_col)
+			d.draw_string(echo_font, epos + Vector2(21.0, 12.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.18, 0.08, 0.04, echo_a))
+			d.draw_string(echo_font, epos + Vector2(20.0, 11.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.88, 0.45, echo_a))
 
 	# 5а2. Зона атаки Призрачной фигуры (багрово-пурпурная зарядка; блокируется стенами!)
 	if _phantom_active and not _phantom_attack_cells.is_empty():
@@ -728,50 +850,49 @@ func _draw() -> void:
 		var p_col_fill: Color = Color(0.95, 0.16, 0.44, (0.22 + 0.34 * _phantom_progress) * p_urgent)
 		var p_col_border: Color = Color(1.0, 0.32, 0.56, (0.50 + 0.45 * _phantom_progress) * p_urgent)
 		for pcell: Vector2i in _phantom_attack_cells:
-			var ppos: Vector2 = grid_to_local_pos(pcell)
-			var pcenter: Vector2 = grid_to_local_center(pcell)
-			draw_rect(Rect2(ppos.x + 1.0, ppos.y + 1.0, 30.0, 30.0), p_col_bg, true)
-			draw_rect(
+			var ppos: Vector2 = _cell_to_board_pos(pcell)
+			var pcenter: Vector2 = _cell_to_board_center(pcell)
+			d.draw_rect(Rect2(ppos.x + 1.0, ppos.y + 1.0, 30.0, 30.0), p_col_bg, true)
+			d.draw_rect(
 				Rect2(roundf(pcenter.x - p_charge * 0.5), roundf(pcenter.y - p_charge * 0.5), p_charge, p_charge),
 				p_col_fill,
 				true
 			)
-			draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), p_col_border, false, 1.0)
+			d.draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), p_col_border, false, 1.0)
 			if _phantom_type == PhantomEnemy.EnemyType.PAWN and pcell == _phantom_cell + Vector2i(0, -1):
-				_draw_wave_chevron(pcenter, Vector2i(0, -1), Color(1.0, 0.80, 0.45, 0.95))
+				_draw_wave_chevron(d, pcenter, Vector2i(0, -1), Color(1.0, 0.80, 0.45, 0.95))
 
 	# 5б. Волновая атака (путь волны -> остывающий след -> надвигающийся фронт -> горящая волна)
 	for pcell: Vector2i in _wave_path_cells:
-		var ppos: Vector2 = grid_to_local_pos(pcell)
-		draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), Color(0.95, 0.36, 0.14, 0.14), true)
-		draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), Color(1.0, 0.48, 0.20, 0.38), false, 1.0)
-		_draw_wave_chevron(grid_to_local_center(pcell), _wave_direction, Color(1.0, 0.62, 0.25, 0.58))
+		var ppos: Vector2 = _cell_to_board_pos(pcell)
+		d.draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), Color(0.95, 0.36, 0.14, 0.14), true)
+		d.draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), Color(1.0, 0.48, 0.20, 0.38), false, 1.0)
+		_draw_wave_chevron(d, _cell_to_board_center(pcell), _wave_direction, Color(1.0, 0.62, 0.25, 0.58))
 
 	for tcell: Vector2i in _wave_trail_cells:
-		var tpos: Vector2 = grid_to_local_pos(tcell)
-		draw_rect(Rect2(tpos.x + 3.0, tpos.y + 3.0, 26.0, 26.0), Color(0.95, 0.32, 0.12, 0.22), true)
+		var tpos: Vector2 = _cell_to_board_pos(tcell)
+		d.draw_rect(Rect2(tpos.x + 3.0, tpos.y + 3.0, 26.0, 26.0), Color(0.95, 0.32, 0.12, 0.22), true)
 
 	var wave_pulse: float = 0.72 + 0.28 * sin(_anim_time * 18.0)
 	for ncell: Vector2i in _wave_next_cells:
-		var npos: Vector2 = grid_to_local_pos(ncell)
-		draw_rect(Rect2(npos.x + 1.0, npos.y + 1.0, 30.0, 30.0), Color(0.96, 0.22, 0.16, 0.36 * wave_pulse), true)
-		draw_rect(Rect2(npos.x + 1.0, npos.y + 1.0, 30.0, 30.0), Color(1.0, 0.58, 0.22, 0.92 * wave_pulse), false, 2.0)
-		_draw_wave_chevron(grid_to_local_center(ncell), _wave_direction, Color(1.0, 0.88, 0.45, 0.95))
+		var npos: Vector2 = _cell_to_board_pos(ncell)
+		d.draw_rect(Rect2(npos.x + 1.0, npos.y + 1.0, 30.0, 30.0), Color(0.96, 0.22, 0.16, 0.36 * wave_pulse), true)
+		d.draw_rect(Rect2(npos.x + 1.0, npos.y + 1.0, 30.0, 30.0), Color(1.0, 0.58, 0.22, 0.92 * wave_pulse), false, 2.0)
+		_draw_wave_chevron(d, _cell_to_board_center(ncell), _wave_direction, Color(1.0, 0.88, 0.45, 0.95))
 
 	for bcell: Vector2i in _wave_burning_cells:
-		var bpos: Vector2 = grid_to_local_pos(bcell)
-		draw_rect(Rect2(bpos.x + 1.0, bpos.y + 1.0, 30.0, 30.0), Color(0.98, 0.22, 0.16, 0.88), true)
-		draw_rect(Rect2(bpos.x + 4.0, bpos.y + 4.0, 24.0, 24.0), Color(1.0, 0.56, 0.18, 0.92), true)
-		draw_rect(Rect2(bpos.x + 9.0, bpos.y + 9.0, 14.0, 14.0), Color(1.0, 0.94, 0.68, 0.95), true)
+		var bpos: Vector2 = _cell_to_board_pos(bcell)
+		d.draw_rect(Rect2(bpos.x + 1.0, bpos.y + 1.0, 30.0, 30.0), Color(0.98, 0.22, 0.16, 0.88), true)
+		d.draw_rect(Rect2(bpos.x + 4.0, bpos.y + 4.0, 24.0, 24.0), Color(1.0, 0.56, 0.18, 0.92), true)
+		d.draw_rect(Rect2(bpos.x + 9.0, bpos.y + 9.0, 14.0, 14.0), Color(1.0, 0.94, 0.68, 0.95), true)
 
-	# 6. Тактические маркеры доступных ходов (пиксельные уголки в духе Into the Breach)
+	# 6. Тактические маркеры доступных ходов
 	if not _is_game_over:
 		var pulse_px: float = 0.0 if sin(_anim_time * 5.0) < 0.0 else 1.0
 		if _teleport_targeting:
-			# Лёгкая фиолетовая вуаль остановленного времени
-			draw_rect(Rect2(bx, by, bs, bs), Color(0.32, 0.12, 0.56, 0.14), true)
+			d.draw_rect(Rect2(0.0, -float(TILE_SIZE), bs, bs + float(TILE_SIZE) * 2.0), Color(0.32, 0.12, 0.56, 0.14), true)
 		for move_cell: Vector2i in _valid_moves:
-			var mpos: Vector2 = grid_to_local_pos(move_cell)
+			var mpos: Vector2 = _cell_to_board_pos(move_cell)
 			var has_matching_coin: bool = _has_matching_coin_at(move_cell)
 			var has_artifact: bool = (_artifact != null and _artifact.cell == move_cell)
 			var has_phantom: bool = (_phantom_active and _phantom_cell == move_cell)
@@ -781,24 +902,23 @@ func _draw() -> void:
 				var tp_fill: Color = Color(0.76, 0.36, 1.0, 0.22) if (has_matching_coin or has_phantom) else Color(0.68, 0.32, 0.96, 0.11)
 				var tp_brk: Color = COLOR_COIN_TARGET_BRACKET if (has_matching_coin or has_phantom) else (COLOR_MOVE_DANGER if is_danger else Color(0.84, 0.52, 1.0, 0.86))
 				if not is_danger:
-					draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), tp_fill, true)
-				_draw_corner_brackets(mpos, 3.0 + (pulse_px if (has_matching_coin or has_phantom) else 0.0), 5.0, tp_brk)
+					d.draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), tp_fill, true)
+				_draw_corner_brackets(d, mpos, 3.0 + (pulse_px if (has_matching_coin or has_phantom) else 0.0), 5.0, tp_brk)
 			elif has_phantom:
-				# Призрака можно срубить этим ходом — яркая золотисто-алая цель!
-				draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), Color(1.0, 0.82, 0.24, 0.24), true)
-				_draw_corner_brackets(mpos, 1.0 + pulse_px, 7.0, Color(1.0, 0.88, 0.30, 0.98))
+				d.draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), Color(1.0, 0.82, 0.24, 0.24), true)
+				_draw_corner_brackets(d, mpos, 1.0 + pulse_px, 7.0, Color(1.0, 0.88, 0.30, 0.98))
 			elif has_matching_coin or has_artifact:
 				if not is_danger:
-					draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), COLOR_COIN_TARGET_FILL, true)
+					d.draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), COLOR_COIN_TARGET_FILL, true)
 				var target_col: Color = ArtifactData.get_artifact_color(_artifact.artifact_type) if has_artifact else COLOR_COIN_TARGET_BRACKET
-				_draw_corner_brackets(mpos, 2.0 + pulse_px, 6.0, target_col)
+				_draw_corner_brackets(d, mpos, 2.0 + pulse_px, 6.0, target_col)
 			else:
 				if not is_danger:
-					draw_rect(Rect2(mpos.x + 3.0, mpos.y + 3.0, 26.0, 26.0), COLOR_MOVE_FILL, true)
+					d.draw_rect(Rect2(mpos.x + 3.0, mpos.y + 3.0, 26.0, 26.0), COLOR_MOVE_FILL, true)
 				var col: Color = COLOR_MOVE_DANGER if is_danger else COLOR_MOVE_BRACKET
-				_draw_corner_brackets(mpos, 4.0, 4.0, col)
-				var c: Vector2 = grid_to_local_center(move_cell)
-				draw_rect(Rect2(c.x - 2.0, c.y - 2.0, 4.0, 4.0), col, true)
+				_draw_corner_brackets(d, mpos, 4.0, 4.0, col)
+				var c: Vector2 = _cell_to_board_center(move_cell)
+				d.draw_rect(Rect2(c.x - 2.0, c.y - 2.0, 4.0, 4.0), col, true)
 
 	# 7. Вспышка сработавшего огненно-рунного удара
 	if _strike_alpha > 0.01:
@@ -806,60 +926,58 @@ func _draw() -> void:
 		var s_mid: Color = Color(COLOR_STRIKE_MID.r, COLOR_STRIKE_MID.g, COLOR_STRIKE_MID.b, COLOR_STRIKE_MID.a * _strike_alpha)
 		var s_core: Color = Color(COLOR_STRIKE_CORE.r, COLOR_STRIKE_CORE.g, COLOR_STRIKE_CORE.b, COLOR_STRIKE_CORE.a * _strike_alpha)
 		for strike_cell: Vector2i in _strike_cells:
-			var spos: Vector2 = grid_to_local_pos(strike_cell)
-			draw_rect(Rect2(spos.x + 1.0, spos.y + 1.0, 30.0, 30.0), s_outer, true)
-			draw_rect(Rect2(spos.x + 5.0, spos.y + 5.0, 22.0, 22.0), s_mid, true)
-			draw_rect(Rect2(spos.x + 10.0, spos.y + 10.0, 12.0, 12.0), s_core, true)
+			var spos: Vector2 = _cell_to_board_pos(strike_cell)
+			d.draw_rect(Rect2(spos.x + 1.0, spos.y + 1.0, 30.0, 30.0), s_outer, true)
+			d.draw_rect(Rect2(spos.x + 5.0, spos.y + 5.0, 22.0, 22.0), s_mid, true)
+			d.draw_rect(Rect2(spos.x + 10.0, spos.y + 10.0, 12.0, 12.0), s_core, true)
 
 	# 8. Золотая тактическая рамка под курсором
 	if not _is_game_over and ChessRules.is_inside_board(_hovered_cell, _board_size) and not _wall_cells.has(_hovered_cell) and not _pit_cells.has(_hovered_cell):
-		var hpos: Vector2 = grid_to_local_pos(_hovered_cell)
-		draw_rect(Rect2(hpos.x + 1.0, hpos.y + 1.0, 30.0, 30.0), COLOR_HOVER_BORDER, false, 2.0)
+		var hpos: Vector2 = _cell_to_board_pos(_hovered_cell)
+		d.draw_rect(Rect2(hpos.x + 1.0, hpos.y + 1.0, 30.0, 30.0), COLOR_HOVER_BORDER, false, 2.0)
 
 	# 9. Рунные монеты с контактной тенью, аурой совпадения и живым бликом
 	for coin: CoinData in _coins:
-		var cpos: Vector2 = grid_to_local_pos(coin.cell)
-		var phase_offset: float = float(coin.cell.x * 3 + coin.cell.y * 5)
-		var bob: float = roundf(sin(_anim_time * 4.2 + phase_offset) * 1.5)
+		var cpos: Vector2 = _cell_to_board_pos(coin.cell)
+		var c_wy: int = coin.cell.y - world_scroll_offset
+		var phase_offset: float = float(coin.cell.x * 3 + c_wy * 5)
+		var bob: float = sin(_anim_time * 4.2 + phase_offset) * 1.5
 		var piece_color: Color = ChessRules.get_piece_color(coin.target_piece)
 
-		# Контактная тень на полу под монетой
 		var sh_w: float = 14.0 - bob
-		draw_rect(Rect2(roundf(cpos.x + 16.0 - sh_w * 0.5), cpos.y + 24.0, sh_w, 4.0), COLOR_CAST_SHADOW, true)
+		d.draw_rect(Rect2(cpos.x + 16.0 - sh_w * 0.5, cpos.y + 24.0, sh_w, 4.0), COLOR_CAST_SHADOW, true)
 
-		# Свечение, если текущая фигура может забрать эту монету (Ферзь забирает любые!)
 		var can_pick: bool = (_player_piece == ChessRules.PieceType.QUEEN) or (coin.target_piece == _player_piece)
 		if can_pick and not _is_game_over:
 			var glow_col: Color = Color(1.0, 0.84, 0.28, 1.0) if _player_piece == ChessRules.PieceType.QUEEN else piece_color
 			var glow_a: float = 0.22 + 0.12 * sin(_anim_time * 6.0)
-			draw_rect(Rect2(cpos.x + 5.0, cpos.y + 5.0 + bob, 22.0, 22.0), Color(glow_col.r, glow_col.g, glow_col.b, glow_a), true)
+			d.draw_rect(Rect2(cpos.x + 5.0, cpos.y + 5.0 + bob, 22.0, 22.0), Color(glow_col.r, glow_col.g, glow_col.b, glow_a), true)
 
 		var coin_tex: Texture2D = _tex_coins.get(coin.target_piece) as Texture2D
 		if coin_tex != null:
-			draw_texture_rect(coin_tex, Rect2(cpos.x, cpos.y + bob, float(TILE_SIZE), float(TILE_SIZE)), false)
+			d.draw_texture_rect(coin_tex, Rect2(cpos.x, cpos.y + bob, float(TILE_SIZE), float(TILE_SIZE)), false)
 
-		# Пиксельный блик, пробегающий по медальону раз в ~2.4 сек
 		var glint_t: float = fposmod(_anim_time + phase_offset * 0.4, 2.4)
 		if glint_t < 0.24:
-			var gx: float = cpos.x + 9.0 + roundf((glint_t / 0.24) * 12.0)
-			var gy: float = cpos.y + 9.0 + bob + roundf((glint_t / 0.24) * 10.0)
-			draw_rect(Rect2(gx, gy, 2.0, 2.0), Color(1.0, 1.0, 0.92, 0.85), true)
+			var gx: float = cpos.x + 9.0 + (glint_t / 0.24) * 12.0
+			var gy: float = cpos.y + 9.0 + bob + (glint_t / 0.24) * 10.0
+			d.draw_rect(Rect2(gx, gy, 2.0, 2.0), Color(1.0, 1.0, 0.92, 0.85), true)
 
-	# 9б. Редкий рунный артефакт (Щит / Песочные часы / Корона Ферзя)
+	# 9б. Редкий рунный артефакт (Щит / Песочные часы / Корона Ферзя / Телепорт)
 	if _artifact != null:
-		var apos: Vector2 = grid_to_local_pos(_artifact.cell)
-		var abob: float = roundf(sin(_anim_time * 5.2) * 2.0)
+		var apos: Vector2 = _cell_to_board_pos(_artifact.cell)
+		var abob: float = sin(_anim_time * 5.2) * 2.0
 		var acol: Color = ArtifactData.get_artifact_color(_artifact.artifact_type)
 		var ash_w: float = 16.0 - abob
-		draw_rect(Rect2(roundf(apos.x + 16.0 - ash_w * 0.5), apos.y + 25.0, ash_w, 4.0), COLOR_CAST_SHADOW, true)
+		d.draw_rect(Rect2(apos.x + 16.0 - ash_w * 0.5, apos.y + 25.0, ash_w, 4.0), COLOR_CAST_SHADOW, true)
 		var aglow: float = 0.24 + 0.14 * sin(_anim_time * 7.0)
-		draw_rect(Rect2(apos.x + 3.0, apos.y + 3.0 + abob, 26.0, 26.0), Color(acol.r, acol.g, acol.b, aglow), true)
+		d.draw_rect(Rect2(apos.x + 3.0, apos.y + 3.0 + abob, 26.0, 26.0), Color(acol.r, acol.g, acol.b, aglow), true)
 		var atex: Texture2D = _tex_artifacts.get(_artifact.artifact_type) as Texture2D
 		if atex != null:
-			draw_texture_rect(atex, Rect2(apos.x, apos.y + abob, float(TILE_SIZE), float(TILE_SIZE)), false)
+			d.draw_texture_rect(atex, Rect2(apos.x, apos.y + abob, float(TILE_SIZE), float(TILE_SIZE)), false)
 		var badge_font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
-		draw_rect(Rect2(apos.x + 20.0, apos.y + 19.0, 11.0, 12.0), Color(0.06, 0.06, 0.09, 0.92), true)
-		draw_string(badge_font, apos + Vector2(23.0, 29.0), "%d" % _artifact.moves_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, acol)
+		d.draw_rect(Rect2(apos.x + 20.0, apos.y + 19.0, 11.0, 12.0), Color(0.06, 0.06, 0.09, 0.92), true)
+		d.draw_string(badge_font, apos + Vector2(23.0, 29.0), "%d" % _artifact.moves_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, acol)
 
 	# 9в. Дымный шлейф рывка и сама Чёрная вражеская фигура (плавное движение!)
 	for pghost: Dictionary in _phantom_afterimages:
@@ -867,24 +985,25 @@ func _draw() -> void:
 		var pg_tex: Texture2D = _tex_enemies.get(pghost["enemy_type"]) as Texture2D
 		if pg_tex != null:
 			var pg_pos: Vector2 = pghost["pos"] as Vector2
-			draw_texture_rect(
+			d.draw_texture_rect(
 				pg_tex,
-				Rect2(roundf(pg_pos.x - 16.0), roundf(pg_pos.y - 16.0), float(TILE_SIZE), float(TILE_SIZE)),
+				Rect2(pg_pos.x - 16.0, pg_pos.y - 16.0, float(TILE_SIZE), float(TILE_SIZE)),
 				false,
 				Color(0.18, 0.06, 0.12, pg_ratio * 0.45)
 			)
 
 	if _phantom_active and ChessRules.is_inside_board(_phantom_cell, _board_size):
-		var ph_top_left: Vector2 = Vector2(roundf(_phantom_visual_pos.x - 16.0), roundf(_phantom_visual_pos.y - 16.0))
-		var ph_bob: float = roundf(sin(_anim_time * 5.2) * 1.2)
+		var ph_visual: Vector2 = _cell_to_board_center(_phantom_cell) + _phantom_dash_offset
+		var ph_top_left: Vector2 = Vector2(ph_visual.x - 16.0, ph_visual.y - 16.0)
+		var ph_bob: float = sin(_anim_time * 5.2) * 1.2
 		var ph_col: Color = PhantomEnemy.get_enemy_color(_phantom_type)
 		var aura_a: float = 0.22 + 0.14 * sin(_anim_time * 8.5)
-		draw_rect(Rect2(ph_top_left.x + 3.0, ph_top_left.y + 3.0, 26.0, 26.0), Color(ph_col.r, ph_col.g, ph_col.b, aura_a), true)
+		d.draw_rect(Rect2(ph_top_left.x + 3.0, ph_top_left.y + 3.0, 26.0, 26.0), Color(ph_col.r, ph_col.g, ph_col.b, aura_a), true)
 		var ph_tex: Texture2D = _tex_enemies.get(_phantom_type) as Texture2D
 		if ph_tex != null:
-			draw_texture_rect(ph_tex, Rect2(ph_top_left.x, ph_top_left.y + ph_bob - 1.0, float(TILE_SIZE), float(TILE_SIZE)), false)
-		draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, 24.0, 3.0), Color(0.06, 0.05, 0.08, 0.92), true)
-		draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, roundf(24.0 * _phantom_progress), 3.0), ph_col, true)
+			d.draw_texture_rect(ph_tex, Rect2(ph_top_left.x, ph_top_left.y + ph_bob - 1.0, float(TILE_SIZE), float(TILE_SIZE)), false)
+		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, 24.0, 3.0), Color(0.06, 0.05, 0.08, 0.92), true)
+		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, roundf(24.0 * _phantom_progress), 3.0), ph_col, true)
 
 	# 10. Призрачный шлейф рывка игрока (afterimage)
 	for ghost: Dictionary in _afterimages:
@@ -894,19 +1013,20 @@ func _draw() -> void:
 			var g_pos: Vector2 = ghost["pos"] as Vector2
 			var g_col: Color = ghost["color"] as Color
 			var tint: Color = Color(g_col.r, g_col.g, g_col.b, g_ratio * 0.42)
-			draw_texture_rect(g_tex, Rect2(roundf(g_pos.x - 16.0), roundf(g_pos.y - 16.0), float(TILE_SIZE), float(TILE_SIZE)), false, tint)
+			d.draw_texture_rect(g_tex, Rect2(g_pos.x - 16.0, g_pos.y - 16.0, float(TILE_SIZE), float(TILE_SIZE)), false, tint)
 
-	# 11. Контактная тень + Аура баффов + Фигура игрока (с лёгким «дыханием» и отскоком)
-	var idle_bob: float = 0.0 if _is_game_over else (0.0 if sin(_anim_time * 3.5) < 0.4 else -1.0)
-	draw_rect(
-		Rect2(roundf(_player_visual_pos.x - 10.0), roundf(_player_visual_pos.y + 11.0), 20.0, 4.0),
+	# 11. Контактная тень + Аура баффов + Фигура игрока
+	var player_visual: Vector2 = _cell_to_board_center(_player_cell) + _player_dash_offset
+	var idle_bob: float = 0.0 if _is_game_over else (sin(_anim_time * 3.5) * 0.6)
+	d.draw_rect(
+		Rect2(player_visual.x - 10.0, player_visual.y + 11.0, 20.0, 4.0),
 		Color(0.01, 0.01, 0.03, 0.48),
 		true
 	)
 	if _player_piece == ChessRules.PieceType.QUEEN and not _is_game_over:
 		var qglow: float = 0.25 + 0.14 * sin(_anim_time * 8.0)
-		draw_rect(
-			Rect2(roundf(_player_visual_pos.x - 15.0), roundf(_player_visual_pos.y - 15.0), 30.0, 30.0),
+		d.draw_rect(
+			Rect2(player_visual.x - 15.0, player_visual.y - 15.0, 30.0, 30.0),
 			Color(1.0, 0.84, 0.28, qglow),
 			true
 		)
@@ -914,26 +1034,21 @@ func _draw() -> void:
 	if piece_tex != null:
 		var draw_size: float = float(TILE_SIZE) * _piece_scale
 		var top_left: Vector2 = Vector2(
-			roundf(_player_visual_pos.x - draw_size * 0.5),
-			roundf(_player_visual_pos.y - draw_size * 0.5 + idle_bob)
+			player_visual.x - draw_size * 0.5,
+			player_visual.y - draw_size * 0.5 + idle_bob
 		)
 		var tint: Color = Color(1.0, 0.32, 0.32, 1.0) if _is_game_over else Color.WHITE
-		draw_texture_rect(piece_tex, Rect2(top_left.x, top_left.y, draw_size, draw_size), false, tint)
+		d.draw_texture_rect(piece_tex, Rect2(top_left.x, top_left.y, draw_size, draw_size), false, tint)
 	if _has_shield and not _is_game_over:
 		var sa: float = 0.72 + 0.25 * sin(_anim_time * 6.5)
 		var scol: Color = Color(0.32, 0.86, 1.0, sa)
 		_draw_corner_brackets(
-			Vector2(roundf(_player_visual_pos.x - 16.0), roundf(_player_visual_pos.y - 16.0)),
+			d,
+			Vector2(player_visual.x - 16.0, player_visual.y - 16.0),
 			1.0,
 			5.0,
 			scol
 		)
-
-	# 12. 4 живые угловые жаровни на каменной оправе арены
-	_draw_corner_brazier(Vector2(bx - 5.0, by - 5.0), 0.0)
-	_draw_corner_brazier(Vector2(bx + bs + 5.0, by - 5.0), 1.7)
-	_draw_corner_brazier(Vector2(bx - 5.0, by + bs + 5.0), 3.1)
-	_draw_corner_brazier(Vector2(bx + bs + 5.0, by + bs + 5.0), 4.6)
 
 	# 13. Искры-частицы и обсидиановые осколки срубленных врагов
 	for sp: Dictionary in _sparks:
@@ -942,7 +1057,7 @@ func _draw() -> void:
 		var draw_col: Color = Color(sp_col.r, sp_col.g, sp_col.b, sp_ratio)
 		var sp_pos: Vector2 = sp["pos"] as Vector2
 		var sp_size: float = float(sp["size"])
-		draw_rect(Rect2(roundf(sp_pos.x - sp_size * 0.5), roundf(sp_pos.y - sp_size * 0.5), sp_size, sp_size), draw_col, true)
+		d.draw_rect(Rect2(sp_pos.x - sp_size * 0.5, sp_pos.y - sp_size * 0.5, sp_size, sp_size), draw_col, true)
 
 	for sh: Dictionary in _shards:
 		var sh_ratio: float = clampf(float(sh["life"]) / float(sh["max_life"]), 0.0, 1.0)
@@ -956,8 +1071,23 @@ func _draw() -> void:
 			pos_s + Vector2(cos(ang + 2.1) * sz_s * 0.85, sin(ang + 2.1) * sz_s * 0.85),
 			pos_s + Vector2(cos(ang + 4.2) * sz_s * 0.70, sin(ang + 4.2) * sz_s * 0.70),
 		])
-		draw_colored_polygon(pts, Color(fill_c.r, fill_c.g, fill_c.b, sh_ratio))
-		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[0]]), Color(rim_c.r, rim_c.g, rim_c.b, sh_ratio * 0.85), 1.0)
+		d.draw_colored_polygon(pts, Color(fill_c.r, fill_c.g, fill_c.b, sh_ratio))
+		d.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[0]]), Color(rim_c.r, rim_c.g, rim_c.b, sh_ratio * 0.85), 1.0)
+
+
+func _on_overlay_drawer_draw() -> void:
+	var ov: Node2D = _overlay_drawer
+	if ov == null:
+		return
+	var bx: float = _board_offset.x
+	var by: float = _board_offset.y
+	var bs: float = float(_board_pixel_size)
+
+	# 12. 4 кованых угловых заклёпки на каменной оправе арены (поверх области обрезки)
+	_draw_corner_brazier(ov, Vector2(bx - 5.0, by - 5.0), 0.0)
+	_draw_corner_brazier(ov, Vector2(bx + bs + 5.0, by - 5.0), 1.7)
+	_draw_corner_brazier(ov, Vector2(bx - 5.0, by + bs + 5.0), 3.1)
+	_draw_corner_brazier(ov, Vector2(bx + bs + 5.0, by + bs + 5.0), 4.6)
 
 	# 14. Всплывающие очки
 	var font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
@@ -969,8 +1099,8 @@ func _draw() -> void:
 		var shadow_color: Color = Color(0.0, 0.0, 0.0, life_ratio * 0.9)
 		var pos: Vector2 = popup["pos"] as Vector2
 		var label_text: String = String(popup["text"])
-		draw_string(font, pos + Vector2(-43.0, 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 88.0, popup_font_size, shadow_color)
-		draw_string(font, pos + Vector2(-44.0, 0.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 88.0, popup_font_size, text_color)
+		ov.draw_string(font, pos + Vector2(-43.0, 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 88.0, popup_font_size, shadow_color)
+		ov.draw_string(font, pos + Vector2(-44.0, 0.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 88.0, popup_font_size, text_color)
 
 	# 15. Баннер расширения арены
 	if _banner_time > 0.0:
@@ -979,9 +1109,9 @@ func _draw() -> void:
 		var accent_col: Color = Color(COLOR_BANNER_ACCENT.r, COLOR_BANNER_ACCENT.g, COLOR_BANNER_ACCENT.b, alpha)
 		var sub_col: Color = Color(0.92, 0.90, 0.98, alpha)
 		var banner_rect: Rect2 = Rect2(14.0, float(MAX_ARENA_PIXELS) * 0.5 - 32.0, float(MAX_ARENA_PIXELS) - 28.0, 64.0)
-		draw_rect(banner_rect, bg_col, true)
-		draw_rect(banner_rect, accent_col, false, 2.0)
-		draw_string(
+		ov.draw_rect(banner_rect, bg_col, true)
+		ov.draw_rect(banner_rect, accent_col, false, 2.0)
+		ov.draw_string(
 			font,
 			Vector2(banner_rect.position.x, banner_rect.position.y + 28.0),
 			_banner_title,
@@ -990,7 +1120,7 @@ func _draw() -> void:
 			18 if _pixel_font != null else 18,
 			accent_col
 		)
-		draw_string(
+		ov.draw_string(
 			font,
 			Vector2(banner_rect.position.x, banner_rect.position.y + 50.0),
 			_banner_subtitle,
@@ -1001,52 +1131,46 @@ func _draw() -> void:
 		)
 
 
-func _draw_corner_brackets(tile_pos: Vector2, inset: float, length: float, color: Color) -> void:
+func _draw_corner_brackets(canvas: CanvasItem, tile_pos: Vector2, inset: float, length: float, color: Color) -> void:
 	var x0: float = tile_pos.x + inset
 	var y0: float = tile_pos.y + inset
 	var x1: float = tile_pos.x + float(TILE_SIZE) - inset
 	var y1: float = tile_pos.y + float(TILE_SIZE) - inset
 	var t: float = 2.0
-	# Top-left
-	draw_rect(Rect2(x0, y0, length, t), color, true)
-	draw_rect(Rect2(x0, y0, t, length), color, true)
-	# Top-right
-	draw_rect(Rect2(x1 - length, y0, length, t), color, true)
-	draw_rect(Rect2(x1 - t, y0, t, length), color, true)
-	# Bottom-left
-	draw_rect(Rect2(x0, y1 - t, length, t), color, true)
-	draw_rect(Rect2(x0, y1 - length, t, length), color, true)
-	# Bottom-right
-	draw_rect(Rect2(x1 - length, y1 - t, length, t), color, true)
-	draw_rect(Rect2(x1 - t, y1 - length, t, length), color, true)
+	canvas.draw_rect(Rect2(x0, y0, length, t), color, true)
+	canvas.draw_rect(Rect2(x0, y0, t, length), color, true)
+	canvas.draw_rect(Rect2(x1 - length, y0, length, t), color, true)
+	canvas.draw_rect(Rect2(x1 - t, y0, t, length), color, true)
+	canvas.draw_rect(Rect2(x0, y1 - t, length, t), color, true)
+	canvas.draw_rect(Rect2(x0, y1 - length, t, length), color, true)
+	canvas.draw_rect(Rect2(x1 - length, y1 - t, length, t), color, true)
+	canvas.draw_rect(Rect2(x1 - t, y1 - length, t, length), color, true)
 
 
-func _draw_corner_brazier(center: Vector2, _seed_offset: float) -> void:
-	# Кованые стальные уголки-заклепки мрачной каменной доски
-	draw_rect(Rect2(center.x - 4.0, center.y - 4.0, 8.0, 8.0), Color(0.04, 0.045, 0.065, 1.0), true)
-	draw_rect(Rect2(center.x - 3.0, center.y - 3.0, 6.0, 6.0), Color(0.32, 0.35, 0.43, 1.0), true)
-	draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 4.0, 4.0), Color(0.56, 0.60, 0.70, 1.0), true)
-	draw_rect(Rect2(center.x - 1.0, center.y - 1.0, 2.0, 2.0), Color(0.84, 0.86, 0.92, 1.0), true)
+func _draw_corner_brazier(canvas: CanvasItem, center: Vector2, _seed_offset: float) -> void:
+	canvas.draw_rect(Rect2(center.x - 4.0, center.y - 4.0, 8.0, 8.0), Color(0.04, 0.045, 0.065, 1.0), true)
+	canvas.draw_rect(Rect2(center.x - 3.0, center.y - 3.0, 6.0, 6.0), Color(0.32, 0.35, 0.43, 1.0), true)
+	canvas.draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 4.0, 4.0), Color(0.56, 0.60, 0.70, 1.0), true)
+	canvas.draw_rect(Rect2(center.x - 1.0, center.y - 1.0, 2.0, 2.0), Color(0.84, 0.86, 0.92, 1.0), true)
 
 
-func _draw_wave_chevron(center: Vector2, dir: Vector2i, col: Color) -> void:
+func _draw_wave_chevron(canvas: CanvasItem, center: Vector2, dir: Vector2i, col: Color) -> void:
 	if dir == Vector2i(1, 0):
-		draw_rect(Rect2(center.x - 2.0, center.y - 4.0, 2.0, 2.0), col, true)
-		draw_rect(Rect2(center.x, center.y - 2.0, 2.0, 4.0), col, true)
-		draw_rect(Rect2(center.x - 2.0, center.y + 2.0, 2.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x - 2.0, center.y - 4.0, 2.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x, center.y - 2.0, 2.0, 4.0), col, true)
+		canvas.draw_rect(Rect2(center.x - 2.0, center.y + 2.0, 2.0, 2.0), col, true)
 	elif dir == Vector2i(-1, 0):
-		draw_rect(Rect2(center.x, center.y - 4.0, 2.0, 2.0), col, true)
-		draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 2.0, 4.0), col, true)
-		draw_rect(Rect2(center.x, center.y + 2.0, 2.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x, center.y - 4.0, 2.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 2.0, 4.0), col, true)
+		canvas.draw_rect(Rect2(center.x, center.y + 2.0, 2.0, 2.0), col, true)
 	elif dir == Vector2i(0, 1):
-		draw_rect(Rect2(center.x - 4.0, center.y - 2.0, 2.0, 2.0), col, true)
-		draw_rect(Rect2(center.x - 2.0, center.y, 4.0, 2.0), col, true)
-		draw_rect(Rect2(center.x + 2.0, center.y - 2.0, 2.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x - 4.0, center.y - 2.0, 2.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x - 2.0, center.y, 4.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x + 2.0, center.y - 2.0, 2.0, 2.0), col, true)
 	elif dir == Vector2i(0, -1):
-		draw_rect(Rect2(center.x - 4.0, center.y, 2.0, 2.0), col, true)
-		draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 4.0, 2.0), col, true)
-		draw_rect(Rect2(center.x + 2.0, center.y, 2.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x - 4.0, center.y, 2.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 4.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x + 2.0, center.y, 2.0, 2.0), col, true)
 	else:
-		# Для диагональной и кольцевой волны — аккуратный ромб
-		draw_rect(Rect2(center.x - 1.0, center.y - 3.0, 2.0, 6.0), col, true)
-		draw_rect(Rect2(center.x - 3.0, center.y - 1.0, 6.0, 2.0), col, true)
+		canvas.draw_rect(Rect2(center.x - 1.0, center.y - 3.0, 2.0, 6.0), col, true)
+		canvas.draw_rect(Rect2(center.x - 3.0, center.y - 1.0, 6.0, 2.0), col, true)
