@@ -316,6 +316,18 @@ custom_minimum_size = Vector2(10, 8)
 layout_mode = 2
 color = Color(0.96, 0.8, 0.28, 1)
 
+[node name="Pip6" type="ColorRect" parent="HUD/Panel/Margin/VBox/InfoRow/PipRow"]
+visible = false
+custom_minimum_size = Vector2(10, 8)
+layout_mode = 2
+color = Color(0.96, 0.8, 0.28, 1)
+
+[node name="Pip7" type="ColorRect" parent="HUD/Panel/Margin/VBox/InfoRow/PipRow"]
+visible = false
+custom_minimum_size = Vector2(10, 8)
+layout_mode = 2
+color = Color(0.96, 0.8, 0.28, 1)
+
 [node name="TimerLabel" type="Label" parent="HUD/Panel/Margin/VBox/InfoRow"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 12

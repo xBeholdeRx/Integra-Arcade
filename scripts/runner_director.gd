@@ -8,7 +8,7 @@ extends RefCounted
 ## - упрощёнными атаками красной зоной и простыми волнами.
 
 const RUNNER_BOARD_SIZE: int = 9
-const BASE_ROW_INTERVAL: float = 2.55
+const BASE_ROW_INTERVAL: float = 1.70
 const MAX_SPEED_MULT: float = 1.5
 const ROWS_TO_MAX_SPEED: float = 100.0
 

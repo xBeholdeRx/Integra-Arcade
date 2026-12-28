@@ -12,6 +12,7 @@ const POINTS_COMBO_3X: int = 20
 const POINTS_COMBO_4X_PLUS: int = 30
 const COMBO_MAX_MOVES: int = 3
 const MAX_MOVES_WITHOUT_COIN: int = 5
+const MAX_MOVES_WITHOUT_COIN_RUNNER: int = 7
 const GUARANTEED_COIN_REACH_MOVES: int = 4
 const HAZARD_COOLDOWN_DURATION: float = 0.45
 const EXPANSION_BREATHER_DURATION: float = 1.2
@@ -665,7 +666,7 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 	_is_new_record = false
 	_moves_count = 0
 	_moves_since_last_coin = 0
-	_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
+	_moves_left_for_coin = _get_max_moves_without_coin()
 	_combo = 0
 	_max_combo = 0
 	_coins_collected = 0
@@ -1403,7 +1404,7 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 
 	if _try_collect_coin_at_player():
 		_moves_since_last_coin = 0
-		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
+		_moves_left_for_coin = _get_max_moves_without_coin()
 		if not expanded and not _is_runner:
 			expanded = _check_arena_expansion()
 		if not _is_runner:
@@ -1411,22 +1412,22 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	else:
 		if not picked_artifact and not killed_phantom:
 			_sfx.play_move()
-		if not _is_runner:
-			if killed_phantom and not is_queen_free_move:
-				_moves_since_last_coin = maxi(_moves_since_last_coin - 1, 0)
-			elif not is_queen_free_move:
-				if _moves_since_last_coin > COMBO_MAX_MOVES:
-					_combo = 0
-				_moves_left_for_coin -= 1
-				if _moves_left_for_coin <= 0:
-					if _try_consume_shield("ЩИТ! +5х"):
-						_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
-						_moves_since_last_coin = 0
-					else:
-						_warning_cells.clear()
-						_clear_active_wave()
-						_trigger_game_over([], "Не взял монету за 5 ходов!")
-						return
+		if killed_phantom and not is_queen_free_move:
+			_moves_since_last_coin = maxi(_moves_since_last_coin - 1, 0)
+		elif not is_queen_free_move:
+			if _moves_since_last_coin > COMBO_MAX_MOVES:
+				_combo = 0
+			_moves_left_for_coin -= 1
+			if _moves_left_for_coin <= 0:
+				var max_m: int = _get_max_moves_without_coin()
+				if _try_consume_shield("ЩИТ! +%dх" % max_m):
+					_moves_left_for_coin = max_m
+					_moves_since_last_coin = 0
+				else:
+					_warning_cells.clear()
+					_clear_active_wave()
+					_trigger_game_over([], "Не взял монету за %d ходов!" % max_m)
+					return
 
 	if _is_runner:
 		_on_runner_player_stepped()
@@ -1520,7 +1521,7 @@ func _execute_teleport(target_cell: Vector2i) -> void:
 		expanded = _check_arena_expansion()
 	if _try_collect_coin_at_player():
 		_moves_since_last_coin = 0
-		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
+		_moves_left_for_coin = _get_max_moves_without_coin()
 		if not expanded and not _is_runner:
 			expanded = _check_arena_expansion()
 		if not _is_runner:
@@ -1562,6 +1563,10 @@ func _get_teleport_target_cells() -> Array[Vector2i]:
 				continue
 			cells.append(c)
 	return cells
+
+
+func _get_max_moves_without_coin() -> int:
+	return MAX_MOVES_WITHOUT_COIN_RUNNER if _is_runner else MAX_MOVES_WITHOUT_COIN
 
 
 func _get_blocked_cells() -> Array[Vector2i]:
@@ -1838,7 +1843,7 @@ func _advance_runner_row() -> void:
 	for p: Vector2i in (row_data["pits"] as Array[Vector2i]):
 		_pit_cells.append(p)
 
-	if _coins.size() < 3 and _rng.randf() < 0.55:
+	if _coins.size() < 2 or (_coins.size() < 4 and _rng.randf() < 0.72):
 		_spawn_runner_coin_in_row(0)
 
 	if _artifact == null and _runner_rows_traveled >= _runner_next_rune_row:
@@ -2122,7 +2127,7 @@ func _try_kill_phantom_at_player() -> bool:
 	var reward: int = _phantom.get_kill_reward()
 	var col: Color = Color(1.0, 0.84, 0.28, 1.0)
 	_score += reward
-	_moves_left_for_coin = mini(_moves_left_for_coin + 2, MAX_MOVES_WITHOUT_COIN)
+	_moves_left_for_coin = mini(_moves_left_for_coin + 2, _get_max_moves_without_coin())
 	_check_and_save_best_score()
 
 	_phantom = null
@@ -2437,7 +2442,7 @@ func _refresh_state(animate_move: bool) -> void:
 	if _is_duel:
 		_update_duel_top_bar()
 	var edge_danger: bool = _is_runner and (_player_cell.y == _board_size - 1)
-	var move_danger: bool = (not _is_runner) and (_moves_left_for_coin <= 1)
+	var move_danger: bool = (_moves_left_for_coin <= 1)
 	dungeon_backdrop.set_low_moves_danger(_app_state == AppState.PLAYING and not _is_modal_open() and (edge_danger or move_danger))
 
 
@@ -2508,12 +2513,9 @@ func _update_hud() -> void:
 
 	score_label.text = "Очки: %d" % _score
 	best_label.text = "Рекорд: %d" % _settings.best_score
-	pip_row.visible = not _is_runner
-	if _is_runner:
-		coin_moves_label.text = "Скорость: %.2fx" % RunnerDirector.get_speed_multiplier(_runner_rows_traveled)
-	else:
-		coin_moves_label.text = "Ходы:"
-		_update_coin_pips()
+	pip_row.visible = true
+	coin_moves_label.text = "Ходы:"
+	_update_coin_pips()
 	danger_bar.value = _get_warning_progress()
 
 	if _queen_timer > 0.0:
@@ -2577,16 +2579,20 @@ func _update_buff_hint() -> void:
 
 
 func _update_coin_pips() -> void:
+	var max_m: int = _get_max_moves_without_coin()
 	var active_col: Color = Color(0.96, 0.80, 0.28, 1.0)
 	if _moves_left_for_coin <= 1:
 		active_col = Color(1.0, 0.30, 0.30, 1.0)
 	elif _moves_left_for_coin == 2:
 		active_col = Color(1.0, 0.65, 0.22, 1.0)
 	var spent_col: Color = Color(0.18, 0.15, 0.24, 1.0)
+	var pip_w: float = 8.0 if max_m > 5 else 10.0
 
 	for i: int in range(pip_row.get_child_count()):
 		var pip: ColorRect = pip_row.get_child(i) as ColorRect
 		if pip != null:
+			pip.visible = i < max_m
+			pip.custom_minimum_size = Vector2(pip_w, 8.0)
 			pip.color = active_col if i < _moves_left_for_coin else spent_col
 
 
