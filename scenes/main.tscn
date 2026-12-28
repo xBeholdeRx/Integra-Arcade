@@ -175,7 +175,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.035, 0.028, 0.055, 0.72)
+color = Color(0.08, 0.048, 0.032, 0.72)
 
 [node name="Center" type="CenterContainer" parent="DuelHUD/DuelSpectateOverlay"]
 layout_mode = 1
@@ -489,7 +489,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.035, 0.028, 0.055, 0.72)
+color = Color(0.08, 0.048, 0.032, 0.72)
 
 [node name="Center" type="CenterContainer" parent="MainMenuOverlay"]
 layout_mode = 1
@@ -550,7 +550,7 @@ horizontal_alignment = 1
 layout_mode = 2
 theme_override_colors/font_color = Color(0.76, 0.73, 0.86, 1)
 theme_override_font_sizes/font_size = 8
-text = "Тёмные шахматы на выживание"
+text = "Шахматная аркада на выживание"
 horizontal_alignment = 1
 
 [node name="MenuBestLabel" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
@@ -644,7 +644,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.035, 0.028, 0.055, 0.84)
+color = Color(0.08, 0.048, 0.032, 0.84)
 
 [node name="Center" type="CenterContainer" parent="LeaderboardOverlay"]
 layout_mode = 1
@@ -700,7 +700,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.035, 0.028, 0.055, 0.84)
+color = Color(0.08, 0.048, 0.032, 0.84)
 
 [node name="Center" type="CenterContainer" parent="HowToPlayOverlay"]
 layout_mode = 1
@@ -919,7 +919,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.035, 0.028, 0.055, 0.84)
+color = Color(0.08, 0.048, 0.032, 0.84)
 
 [node name="Center" type="CenterContainer" parent="SettingsOverlay"]
 layout_mode = 1
@@ -1130,7 +1130,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.035, 0.028, 0.055, 0.86)
+color = Color(0.08, 0.048, 0.032, 0.86)
 
 [node name="Center" type="CenterContainer" parent="DuelLobbyOverlay"]
 layout_mode = 1
@@ -1243,7 +1243,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.035, 0.028, 0.055, 0.84)
+color = Color(0.08, 0.048, 0.032, 0.84)
 
 [node name="Center" type="CenterContainer" parent="DuelResultOverlay"]
 layout_mode = 1

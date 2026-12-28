@@ -9,29 +9,29 @@ signal cell_clicked(cell: Vector2i)
 const MAX_ARENA_PIXELS: int = 320
 const TILE_SIZE: int = 32
 
-const COLOR_VOID_BG: Color = Color(0.045, 0.038, 0.068, 0.85)
-const COLOR_ALTAR_SHADOW: Color = Color(0.02, 0.015, 0.035, 0.75)
-const COLOR_ALTAR_OUTER: Color = Color(0.14, 0.12, 0.19, 1.0)
-const COLOR_ALTAR_BEVEL: Color = Color(0.42, 0.37, 0.54, 1.0)
-const COLOR_ALTAR_GOLD: Color = Color(0.76, 0.58, 0.24, 1.0)
-const COLOR_ALTAR_INNER: Color = Color(0.06, 0.05, 0.09, 1.0)
+const COLOR_VOID_BG: Color = Color(0.16, 0.10, 0.075, 0.90)
+const COLOR_ALTAR_SHADOW: Color = Color(0.08, 0.04, 0.025, 0.72)
+const COLOR_ALTAR_OUTER: Color = Color(0.29, 0.17, 0.11, 1.0)
+const COLOR_ALTAR_BEVEL: Color = Color(0.58, 0.38, 0.23, 1.0)
+const COLOR_ALTAR_GOLD: Color = Color(0.88, 0.67, 0.28, 1.0)
+const COLOR_ALTAR_INNER: Color = Color(0.14, 0.08, 0.05, 1.0)
 
-const COLOR_MOVE_BRACKET: Color = Color(0.36, 0.90, 0.78, 0.85)
-const COLOR_MOVE_FILL: Color = Color(0.22, 0.78, 0.65, 0.13)
-const COLOR_MOVE_DANGER: Color = Color(1.0, 0.60, 0.30, 0.95)
-const COLOR_COIN_TARGET_BRACKET: Color = Color(1.0, 0.88, 0.34, 0.98)
-const COLOR_COIN_TARGET_FILL: Color = Color(1.0, 0.82, 0.24, 0.22)
+const COLOR_MOVE_BRACKET: Color = Color(0.10, 0.56, 0.42, 0.98)
+const COLOR_MOVE_FILL: Color = Color(0.14, 0.66, 0.50, 0.20)
+const COLOR_MOVE_DANGER: Color = Color(0.92, 0.34, 0.12, 0.98)
+const COLOR_COIN_TARGET_BRACKET: Color = Color(0.98, 0.78, 0.16, 1.0)
+const COLOR_COIN_TARGET_FILL: Color = Color(1.0, 0.82, 0.24, 0.26)
 
-const COLOR_WARNING_BG: Color = Color(0.82, 0.10, 0.16, 0.20)
-const COLOR_WARNING_CHARGE: Color = Color(0.95, 0.18, 0.20, 0.42)
-const COLOR_WARNING_BORDER: Color = Color(1.0, 0.34, 0.30, 0.95)
-const COLOR_STRIKE_FILL: Color = Color(1.0, 0.24, 0.18, 0.86)
-const COLOR_STRIKE_MID: Color = Color(1.0, 0.62, 0.24, 0.88)
-const COLOR_STRIKE_CORE: Color = Color(1.0, 0.95, 0.78, 0.95)
-const COLOR_HOVER_BORDER: Color = Color(0.98, 0.86, 0.42, 0.88)
-const COLOR_CAST_SHADOW: Color = Color(0.02, 0.015, 0.04, 0.38)
-const COLOR_BANNER_BG: Color = Color(0.07, 0.055, 0.11, 0.94)
-const COLOR_BANNER_ACCENT: Color = Color(0.96, 0.78, 0.28, 1.0)
+const COLOR_WARNING_BG: Color = Color(0.86, 0.12, 0.18, 0.26)
+const COLOR_WARNING_CHARGE: Color = Color(0.94, 0.16, 0.22, 0.48)
+const COLOR_WARNING_BORDER: Color = Color(0.98, 0.26, 0.28, 0.98)
+const COLOR_STRIKE_FILL: Color = Color(0.96, 0.20, 0.20, 0.88)
+const COLOR_STRIKE_MID: Color = Color(1.0, 0.58, 0.22, 0.90)
+const COLOR_STRIKE_CORE: Color = Color(1.0, 0.96, 0.82, 0.96)
+const COLOR_HOVER_BORDER: Color = Color(0.98, 0.78, 0.22, 0.95)
+const COLOR_CAST_SHADOW: Color = Color(0.14, 0.08, 0.05, 0.34)
+const COLOR_BANNER_BG: Color = Color(0.17, 0.10, 0.07, 0.95)
+const COLOR_BANNER_ACCENT: Color = Color(0.98, 0.78, 0.28, 1.0)
 
 var _tex_tiles_light: Array[Texture2D] = []
 var _tex_tiles_dark: Array[Texture2D] = []
@@ -573,14 +573,15 @@ func _draw() -> void:
 
 	# 5а. Предпросмотр Эхо-удара (вторая волна со сдвигом на 1 клетку — янтарные уголки + "II")
 	if not _echo_preview_cells.is_empty():
-		var echo_a: float = 0.45 + 0.25 * sin(_anim_time * 8.0)
-		var echo_col: Color = Color(1.0, 0.72, 0.22, echo_a)
+		var echo_a: float = 0.62 + 0.25 * sin(_anim_time * 8.0)
+		var echo_col: Color = Color(0.92, 0.44, 0.08, echo_a)
 		var echo_font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
 		for ecell: Vector2i in _echo_preview_cells:
 			var epos: Vector2 = grid_to_local_pos(ecell)
-			draw_rect(Rect2(epos.x + 2.0, epos.y + 2.0, 28.0, 28.0), Color(1.0, 0.65, 0.15, 0.10), true)
+			draw_rect(Rect2(epos.x + 2.0, epos.y + 2.0, 28.0, 28.0), Color(0.92, 0.48, 0.10, 0.18), true)
 			_draw_corner_brackets(epos, 3.0, 5.0, echo_col)
-			draw_string(echo_font, epos + Vector2(21.0, 10.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, echo_col)
+			draw_string(echo_font, epos + Vector2(22.0, 11.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color(0.18, 0.08, 0.04, echo_a))
+			draw_string(echo_font, epos + Vector2(21.0, 10.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color(1.0, 0.88, 0.45, echo_a))
 
 	# 5а2. Зона атаки Призрачной фигуры (багрово-пурпурная зарядка; блокируется стенами!)
 	if _phantom_active and not _phantom_attack_cells.is_empty():
@@ -857,17 +858,12 @@ func _draw_corner_brackets(tile_pos: Vector2, inset: float, length: float, color
 	draw_rect(Rect2(x1 - t, y1 - length, t, length), color, true)
 
 
-func _draw_corner_brazier(center: Vector2, seed_offset: float) -> void:
-	var flick: float = sin(_anim_time * 11.0 + seed_offset) * cos(_anim_time * 5.3 + seed_offset)
-	var glow_r: float = 11.0 + flick * 2.0
-	draw_circle(center, glow_r, Color(1.0, 0.45, 0.12, 0.14))
-	# Железная чаша жаровни
-	draw_rect(Rect2(center.x - 4.0, center.y - 4.0, 8.0, 8.0), Color(0.11, 0.09, 0.15, 1.0), true)
-	draw_rect(Rect2(center.x - 3.0, center.y - 3.0, 6.0, 6.0), Color(0.45, 0.36, 0.24, 1.0), true)
-	# Живое пламя (оранжевый + золотой пиксель)
-	var fy: float = -1.0 if flick > 0.2 else 0.0
-	draw_rect(Rect2(center.x - 2.0, center.y - 2.0 + fy, 4.0, 4.0), Color(0.96, 0.38, 0.14, 1.0), true)
-	draw_rect(Rect2(center.x - 1.0, center.y - 1.0 + fy, 2.0, 2.0), Color(1.0, 0.90, 0.42, 1.0), true)
+func _draw_corner_brazier(center: Vector2, _seed_offset: float) -> void:
+	# Декоративные латунные уголки-заклепки деревянной шахматной доски
+	draw_rect(Rect2(center.x - 4.0, center.y - 4.0, 8.0, 8.0), Color(0.12, 0.07, 0.045, 1.0), true)
+	draw_rect(Rect2(center.x - 3.0, center.y - 3.0, 6.0, 6.0), Color(0.76, 0.56, 0.24, 1.0), true)
+	draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 4.0, 4.0), Color(0.96, 0.80, 0.42, 1.0), true)
+	draw_rect(Rect2(center.x - 1.0, center.y - 1.0, 2.0, 2.0), Color(1.0, 0.94, 0.72, 1.0), true)
 
 
 func _draw_wave_chevron(center: Vector2, dir: Vector2i, col: Color) -> void:
