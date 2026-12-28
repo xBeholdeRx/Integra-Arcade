@@ -13,6 +13,7 @@ var sfx_volume: float = 0.8
 var music_volume: float = 0.55
 var sfx_muted: bool = false
 var screen_shake: bool = true
+var vibration: bool = true
 var fullscreen: bool = false
 
 var key_rook: int = KEY_1
@@ -32,6 +33,7 @@ func load_all() -> void:
 	music_volume = clampf(float(config.get_value("audio", "music_volume", 0.55)), 0.0, 1.0)
 	sfx_muted = bool(config.get_value("audio", "sfx_muted", false))
 	screen_shake = bool(config.get_value("video", "screen_shake", true))
+	vibration = bool(config.get_value("video", "vibration", true))
 	fullscreen = bool(config.get_value("video", "fullscreen", false))
 
 	key_rook = int(config.get_value("controls", "key_rook", KEY_1))
@@ -55,6 +57,7 @@ func save_all() -> void:
 	config.set_value("audio", "music_volume", music_volume)
 	config.set_value("audio", "sfx_muted", sfx_muted)
 	config.set_value("video", "screen_shake", screen_shake)
+	config.set_value("video", "vibration", vibration)
 	config.set_value("video", "fullscreen", fullscreen)
 
 	config.set_value("controls", "key_rook", key_rook)
@@ -92,6 +95,8 @@ func record_run(score: int, is_blitz: bool, max_combo: int, board_size: int, coi
 
 
 func apply_display_settings() -> void:
+	if is_mobile_device():
+		return
 	var target_mode: DisplayServer.WindowMode = (
 		DisplayServer.WINDOW_MODE_FULLSCREEN
 		if fullscreen
@@ -101,11 +106,21 @@ func apply_display_settings() -> void:
 		DisplayServer.window_set_mode(target_mode)
 
 
+static func is_mobile_device() -> bool:
+	return (
+		OS.has_feature("android")
+		or OS.has_feature("ios")
+		or OS.has_feature("web_android")
+		or OS.has_feature("web_ios")
+	)
+
+
 func reset_settings_to_defaults() -> void:
 	sfx_volume = 0.8
 	music_volume = 0.55
 	sfx_muted = false
 	screen_shake = true
+	vibration = true
 	fullscreen = false
 	key_rook = KEY_1
 	key_bishop = KEY_2

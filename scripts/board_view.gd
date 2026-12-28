@@ -65,6 +65,7 @@ var _strike_cells: Array[Vector2i] = []
 var _is_game_over: bool = false
 var _is_interactive: bool = true
 var _hovered_cell: Vector2i = Vector2i(-1, -1)
+var _last_touch_ms: int = -1000
 
 var _player_visual_pos: Vector2 = Vector2.ZERO
 var _move_tween: Tween
@@ -444,7 +445,23 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _is_game_over or not _is_interactive:
 		return
 
+	if event is InputEventScreenTouch:
+		var touch_event: InputEventScreenTouch = event as InputEventScreenTouch
+		if touch_event.pressed:
+			_last_touch_ms = Time.get_ticks_msec()
+			if _hovered_cell != Vector2i(-1, -1):
+				_hovered_cell = Vector2i(-1, -1)
+				queue_redraw()
+			var world_pos: Vector2 = get_canvas_transform().affine_inverse() * touch_event.position
+			var tapped: Vector2i = local_to_grid(to_local(world_pos))
+			if ChessRules.is_inside_board(tapped, _board_size):
+				cell_clicked.emit(tapped)
+				get_viewport().set_input_as_handled()
+		return
+
 	if event is InputEventMouseMotion:
+		if Time.get_ticks_msec() - _last_touch_ms < 500:
+			return
 		var cell: Vector2i = local_to_grid(get_local_mouse_position())
 		if cell != _hovered_cell:
 			_hovered_cell = cell
@@ -452,6 +469,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton:
 		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
 		if mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed:
+			if Time.get_ticks_msec() - _last_touch_ms < 120:
+				return
 			var clicked: Vector2i = local_to_grid(get_local_mouse_position())
 			if ChessRules.is_inside_board(clicked, _board_size):
 				cell_clicked.emit(clicked)

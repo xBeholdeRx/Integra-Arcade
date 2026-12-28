@@ -124,7 +124,9 @@ enum HazardPhase {
 @onready var music_slider: HSlider = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/MusicSlider
 @onready var mute_check: CheckBox = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/MuteCheck
 @onready var shake_check: CheckBox = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/ShakeCheck
+@onready var vibration_check: CheckBox = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/VibrationCheck
 @onready var fullscreen_check: CheckBox = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/FullscreenCheck
+@onready var settings_right_col: Control = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol
 @onready var bind_rook_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RookBindRow/BindRookButton
 @onready var bind_bishop_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/BishopBindRow/BindBishopButton
 @onready var bind_knight_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/KnightBindRow/BindKnightButton
@@ -136,6 +138,7 @@ enum HazardPhase {
 var _settings: SettingsManager = SettingsManager.new()
 var _sfx: SfxPlayer
 var _duel: DuelClient
+var _is_mobile: bool = false
 var _app_state: AppState = AppState.MAIN_MENU
 var _settings_open: bool = false
 var _how_to_open: bool = false
@@ -201,12 +204,54 @@ func _ready() -> void:
 	_style_form_buttons()
 	_connect_signals()
 
-	if OS.has_feature("web"):
+	_is_mobile = SettingsManager.is_mobile_device()
+	if OS.has_feature("web") or _is_mobile:
 		menu_quit_button.visible = false
+	if _is_mobile:
+		fullscreen_check.visible = false
+		settings_right_col.visible = false
+		settings_back_button.text = "Назад"
+		duel_lobby_back_btn.text = "Назад"
+		leaderboard_back_button.text = "Назад"
+		how_to_back_button.text = "Понятно!"
+	else:
+		vibration_check.visible = false
 
 	_apply_singleplayer_layout()
 	_prepare_board_for_new_run(false)
 	_enter_main_menu()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_android_back()
+
+
+func _handle_android_back() -> void:
+	if _settings_open:
+		_close_settings()
+	elif _records_open:
+		_close_records()
+	elif _how_to_open:
+		_close_how_to()
+	elif _duel_lobby_open:
+		_close_duel_lobby()
+	elif _app_state == AppState.PLAYING:
+		if _is_duel:
+			_enter_main_menu()
+		else:
+			_toggle_pause()
+	elif _app_state == AppState.PAUSED:
+		_resume_game()
+	elif _app_state == AppState.GAME_OVER:
+		_enter_main_menu()
+	else:
+		get_tree().quit()
+
+
+func _vibrate(duration_ms: int) -> void:
+	if _is_mobile and _settings.vibration:
+		Input.vibrate_handheld(duration_ms)
 
 
 func _connect_signals() -> void:
@@ -258,6 +303,7 @@ func _connect_signals() -> void:
 	music_slider.value_changed.connect(_on_music_changed)
 	mute_check.toggled.connect(_on_mute_toggled)
 	shake_check.toggled.connect(_on_shake_toggled)
+	vibration_check.toggled.connect(_on_vibration_toggled)
 	fullscreen_check.toggled.connect(_on_fullscreen_toggled)
 
 	bind_rook_button.pressed.connect(func() -> void: _begin_rebind("rook"))
@@ -946,12 +992,15 @@ func _update_overlays() -> void:
 
 func _update_main_menu_ui() -> void:
 	menu_best_label.text = "Лучший рекорд: %d" % _settings.best_score
-	menu_controls_label.text = "Фигуры: %s/%s/%s | Рестарт: %s | Пауза: Esc" % [
-		SettingsManager.get_key_label(_settings.key_rook),
-		SettingsManager.get_key_label(_settings.key_bishop),
-		SettingsManager.get_key_label(_settings.key_knight),
-		SettingsManager.get_key_label(_settings.key_restart),
-	]
+	if _is_mobile:
+		menu_controls_label.text = "Тапай по клеткам доски и кнопкам фигур справа"
+	else:
+		menu_controls_label.text = "Фигуры: %s/%s/%s | Рестарт: %s | Пауза: Esc" % [
+			SettingsManager.get_key_label(_settings.key_rook),
+			SettingsManager.get_key_label(_settings.key_bishop),
+			SettingsManager.get_key_label(_settings.key_knight),
+			SettingsManager.get_key_label(_settings.key_restart),
+		]
 
 
 func _sync_settings_ui() -> void:
@@ -961,6 +1010,7 @@ func _sync_settings_ui() -> void:
 	music_label.text = "Музыка: %d%%" % roundi(_settings.music_volume * 100.0)
 	mute_check.set_pressed_no_signal(_settings.sfx_muted)
 	shake_check.set_pressed_no_signal(_settings.screen_shake)
+	vibration_check.set_pressed_no_signal(_settings.vibration)
 	fullscreen_check.set_pressed_no_signal(_settings.fullscreen)
 
 	bind_rook_button.text = "..." if _rebinding_action == "rook" else SettingsManager.get_key_label(_settings.key_rook)
@@ -1008,6 +1058,13 @@ func _on_shake_toggled(toggled_on: bool) -> void:
 	_settings.save_all()
 
 
+func _on_vibration_toggled(toggled_on: bool) -> void:
+	_settings.vibration = toggled_on
+	_sfx.play_ui_click()
+	_vibrate(25)
+	_settings.save_all()
+
+
 func _on_fullscreen_toggled(toggled_on: bool) -> void:
 	_settings.fullscreen = toggled_on
 	_settings.apply_display_settings()
@@ -1037,6 +1094,7 @@ func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 
 	_current_piece = new_piece
 	_sfx.play_shift(_current_piece)
+	_vibrate(14)
 	board_view.trigger_transform_bounce()
 	board_view.spawn_sparks(_player_cell, ChessRules.get_piece_color(_current_piece), 8)
 	_refresh_state(false)
@@ -1117,6 +1175,7 @@ func _try_consume_shield(popup_text: String = "ЩИТ!") -> bool:
 
 	_has_shield = false
 	_sfx.play_shield_break()
+	_vibrate(55)
 	if _settings.screen_shake:
 		board_view.trigger_shake(6.0, 0.22)
 	board_view.spawn_sparks(_player_cell, Color(0.32, 0.86, 1.0, 1.0), 20)
@@ -1132,6 +1191,7 @@ func _try_collect_artifact_at_player() -> bool:
 	var col: Color = ArtifactData.get_artifact_color(collected_type)
 	_artifact = null
 	_sfx.play_powerup()
+	_vibrate(45)
 	board_view.spawn_sparks(_player_cell, col, 18)
 
 	match collected_type:
@@ -1212,6 +1272,7 @@ func _try_collect_coin_at_player() -> bool:
 	var gained: int = _get_points_for_combo(_combo)
 	_score += gained
 	_max_combo = maxi(_max_combo, maxi(_combo, 1))
+	_vibrate(35 if _combo >= 3 else 20)
 
 	var coin_color: Color = Color(1.0, 0.84, 0.28, 1.0) if is_queen else ChessRules.get_piece_color(coin.target_piece)
 	var popup_text: String = "+%d x%d" % [gained, _combo] if _combo >= 2 else "+%d" % gained
@@ -1424,6 +1485,7 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 	if not _is_duel:
 		_settings.record_run(_score, _is_blitz, _max_combo, _board_size, _coins_collected)
 	_sfx.play_game_over()
+	_vibrate(110)
 	_sfx.set_music_ducked(true)
 	if _settings.screen_shake:
 		board_view.trigger_shake(8.5, 0.30)
@@ -1451,7 +1513,7 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 		_moves_count,
 	]
 	new_record_label.visible = _is_new_record
-	play_again_button.text = "[%s] Играть снова" % SettingsManager.get_key_label(_settings.key_restart)
+	play_again_button.text = "Играть снова" if _is_mobile else "[%s] Играть снова" % SettingsManager.get_key_label(_settings.key_restart)
 	_update_overlays()
 
 
@@ -1567,9 +1629,14 @@ func _update_duel_top_bar() -> void:
 	)
 
 	var can_act: bool = (_app_state == AppState.PLAYING) and not _is_modal_open() and _queen_timer <= 0.0
-	duel_rook_btn.text = "[%s]+" % SettingsManager.get_key_label(_settings.key_rook)
-	duel_bishop_btn.text = "[%s]×" % SettingsManager.get_key_label(_settings.key_bishop)
-	duel_knight_btn.text = "[%s]Г" % SettingsManager.get_key_label(_settings.key_knight)
+	if _is_mobile:
+		duel_rook_btn.text = "Л +"
+		duel_bishop_btn.text = "С ×"
+		duel_knight_btn.text = "К Г"
+	else:
+		duel_rook_btn.text = "[%s]+" % SettingsManager.get_key_label(_settings.key_rook)
+		duel_bishop_btn.text = "[%s]×" % SettingsManager.get_key_label(_settings.key_bishop)
+		duel_knight_btn.text = "[%s]Г" % SettingsManager.get_key_label(_settings.key_knight)
 	duel_rook_btn.disabled = (not can_act) or _current_piece == ChessRules.PieceType.ROOK
 	duel_bishop_btn.disabled = (not can_act) or _current_piece == ChessRules.PieceType.BISHOP
 	duel_knight_btn.disabled = (not can_act) or _current_piece == ChessRules.PieceType.KNIGHT
@@ -1611,10 +1678,16 @@ func _update_hud() -> void:
 	_update_timer_label()
 	_update_buff_hint()
 
-	rook_button.text = "[%s] Ладья (+) прямые" % SettingsManager.get_key_label(_settings.key_rook)
-	bishop_button.text = "[%s] Слон (×) диаг." % SettingsManager.get_key_label(_settings.key_bishop)
-	knight_button.text = "[%s] Конь (Г) прыжок" % SettingsManager.get_key_label(_settings.key_knight)
-	restart_button.text = "[%s] Заново" % SettingsManager.get_key_label(_settings.key_restart)
+	if _is_mobile:
+		rook_button.text = "Ладья (+) прямые"
+		bishop_button.text = "Слон (×) диаг."
+		knight_button.text = "Конь (Г) прыжок"
+		restart_button.text = "Заново"
+	else:
+		rook_button.text = "[%s] Ладья (+) прямые" % SettingsManager.get_key_label(_settings.key_rook)
+		bishop_button.text = "[%s] Слон (×) диаг." % SettingsManager.get_key_label(_settings.key_bishop)
+		knight_button.text = "[%s] Конь (Г) прыжок" % SettingsManager.get_key_label(_settings.key_knight)
+		restart_button.text = "[%s] Заново" % SettingsManager.get_key_label(_settings.key_restart)
 
 	var can_act: bool = (_app_state == AppState.PLAYING) and not _is_modal_open() and _queen_timer <= 0.0
 	rook_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.ROOK

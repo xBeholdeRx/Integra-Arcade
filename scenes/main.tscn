@@ -68,18 +68,21 @@ layout_mode = 2
 theme_override_constants/separation = 4
 
 [node name="DuelRookBtn" type="Button" parent="DuelTopBar/Panel/Margin/HBox/LeftBox/MiniForms"]
+custom_minimum_size = Vector2(44, 22)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 7
 text = "[1]+"
 
 [node name="DuelBishopBtn" type="Button" parent="DuelTopBar/Panel/Margin/HBox/LeftBox/MiniForms"]
+custom_minimum_size = Vector2(44, 22)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 7
 text = "[2]×"
 
 [node name="DuelKnightBtn" type="Button" parent="DuelTopBar/Panel/Margin/HBox/LeftBox/MiniForms"]
+custom_minimum_size = Vector2(44, 22)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 7
@@ -901,6 +904,13 @@ focus_mode = 0
 theme_override_font_sizes/font_size = 8
 button_pressed = true
 text = "Тряска экрана"
+
+[node name="VibrationCheck" type="CheckBox" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 8
+button_pressed = true
+text = "Вибрация"
 
 [node name="FullscreenCheck" type="CheckBox" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
 layout_mode = 2
