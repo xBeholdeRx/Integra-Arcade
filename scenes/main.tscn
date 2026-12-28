@@ -820,7 +820,7 @@ autowrap_mode = 3
 [node name="Rule3" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 8
-text = "3. Красные руны бьют по таймеру (2.2с → 1.5с). С 250+ очков появляются волновые атаки клетка за клеткой!"
+text = "3. Атаки (2.2с→1.5с): удары + Эхо (100+), Призраки — сруби их! (150+, Пешка→Ферзь 0.8с!), волны (250+)."
 autowrap_mode = 3
 
 [node name="Rule4" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]

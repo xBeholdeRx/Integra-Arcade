@@ -15,6 +15,9 @@ const MAX_MOVES_WITHOUT_COIN: int = 5
 const GUARANTEED_COIN_REACH_MOVES: int = 4
 const HAZARD_COOLDOWN_DURATION: float = 0.45
 const EXPANSION_BREATHER_DURATION: float = 1.2
+const ECHO_SECOND_STRIKE_DURATION: float = 0.65
+const PHANTOM_UNLOCK_SCORE: int = 150
+const PHANTOM_RESPAWN_COOLDOWN: float = 6.5
 
 const FIRST_ARTIFACT_COIN: int = 6
 const ARTIFACT_EVERY_COINS: int = 8
@@ -180,6 +183,9 @@ var _valid_moves: Array[Vector2i] = []
 var _wall_cells: Array[Vector2i] = []
 var _coins: Array[CoinData] = []
 var _warning_cells: Array[Vector2i] = []
+var _echo_cells: Array[Vector2i] = []
+var _phantom: PhantomEnemy
+var _phantom_respawn_timer: float = 4.0
 var _score: int = 0
 var _is_new_record: bool = false
 var _moves_count: int = 0
@@ -468,6 +474,19 @@ func _process(delta: float) -> void:
 			if _hazard_timer <= 0.0:
 				_advance_rolling_wave()
 
+	# Призрачная вражеская фигура (максимум 1 на доске)
+	if _app_state == AppState.PLAYING and _hazard_phase != HazardPhase.WAITING_FIRST_MOVE:
+		if _phantom != null:
+			_phantom.attack_timer -= hazard_delta
+			if _phantom.attack_timer <= 0.0:
+				_resolve_phantom_turn()
+			else:
+				_sync_phantom_visuals()
+		elif _is_blitz or _score >= PHANTOM_UNLOCK_SCORE:
+			_phantom_respawn_timer -= hazard_delta
+			if _phantom_respawn_timer <= 0.0:
+				_try_spawn_phantom()
+
 	if _is_duel:
 		_duel_sync_accum += delta
 		if _duel_sync_accum >= DUEL_SYNC_INTERVAL:
@@ -635,9 +654,14 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1) -> void:
 	_wave_burning_cells.clear()
 	_coins.clear()
 	_warning_cells.clear()
+	_echo_cells.clear()
+	_phantom = null
+	_phantom_respawn_timer = 3.5 if _is_blitz else 4.5
 
 	board_view.clear_strike()
 	board_view.clear_wave_visuals()
+	board_view.set_echo_preview([])
+	board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
 	board_view.clear_popups()
 	board_view.clear_banner()
 
@@ -759,6 +783,8 @@ func _on_duel_started(match_seed: int, _is_host: bool, code: String) -> void:
 	# Сбрасываем визуал доски соперника в синхронный старт
 	opponent_board_view.clear_strike()
 	opponent_board_view.clear_wave_visuals()
+	opponent_board_view.set_echo_preview([])
+	opponent_board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
 	opponent_board_view.clear_popups()
 	opponent_board_view.clear_banner()
 	opponent_board_view.set_artifact_and_buffs(null, false, false)
@@ -922,6 +948,16 @@ func _send_duel_snapshot() -> void:
 				"dy": _active_wave.direction.y,
 			}
 
+	var ph_packed: Array = []
+	if _phantom != null:
+		ph_packed = [
+			_phantom.cell.x,
+			_phantom.cell.y,
+			int(_phantom.enemy_type),
+			_phantom.get_progress(),
+			_pack_cells(_phantom.attack_cells),
+		]
+
 	var snapshot: Dictionary = {
 		"bs": _board_size,
 		"px": _player_cell.x,
@@ -936,6 +972,8 @@ func _send_duel_snapshot() -> void:
 		"cs": coins_packed,
 		"ar": art_packed,
 		"wn": _pack_cells(_warning_cells),
+		"ec": _pack_cells(_echo_cells),
+		"ph": ph_packed,
 		"wp": _get_warning_progress(),
 		"wv": wave_packed,
 	}
@@ -975,6 +1013,20 @@ func _on_opponent_state_received(data: Dictionary) -> void:
 
 	var opp_warn: Array[Vector2i] = _unpack_cells(data.get("wn", []))
 	var opp_wp: float = float(data.get("wp", 0.0))
+	opponent_board_view.set_echo_preview(_unpack_cells(data.get("ec", [])))
+
+	var raw_ph: Variant = data.get("ph", [])
+	if raw_ph is Array and (raw_ph as Array).size() >= 5:
+		var ph_arr: Array = raw_ph as Array
+		opponent_board_view.set_phantom_visuals(
+			true,
+			Vector2i(int(ph_arr[0]), int(ph_arr[1])),
+			int(ph_arr[2]) as PhantomEnemy.EnemyType,
+			_unpack_cells(ph_arr[4]),
+			float(ph_arr[3])
+		)
+	else:
+		opponent_board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
 
 	var raw_wv: Variant = data.get("wv", {})
 	if raw_wv is Dictionary and not (raw_wv as Dictionary).is_empty():
@@ -1272,6 +1324,7 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 			_trigger_game_over(_wave_burning_cells, "Шагнул в огненную волну!")
 			return
 
+	var killed_phantom: bool = _try_kill_phantom_at_player()
 	var picked_artifact: bool = _try_collect_artifact_at_player()
 	if not picked_artifact and _artifact != null:
 		_artifact.moves_left -= 1
@@ -1288,13 +1341,17 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		is_queen_free_move = true
 
 	var expanded: bool = false
+	if killed_phantom:
+		expanded = _check_arena_expansion()
+
 	if _try_collect_coin_at_player():
 		_moves_since_last_coin = 0
 		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
-		expanded = _check_arena_expansion()
+		if not expanded:
+			expanded = _check_arena_expansion()
 		_maybe_spawn_artifact()
 	else:
-		if not picked_artifact:
+		if not picked_artifact and not killed_phantom:
 			_sfx.play_move()
 		if not is_queen_free_move:
 			if _moves_since_last_coin > COMBO_MAX_MOVES:
@@ -1388,10 +1445,13 @@ func _execute_teleport(target_cell: Vector2i) -> void:
 	_vibrate(35)
 
 	var expanded: bool = false
+	if _try_kill_phantom_at_player():
+		expanded = _check_arena_expansion()
 	if _try_collect_coin_at_player():
 		_moves_since_last_coin = 0
 		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
-		expanded = _check_arena_expansion()
+		if not expanded:
+			expanded = _check_arena_expansion()
 		_maybe_spawn_artifact()
 
 	if expanded:
@@ -1532,6 +1592,11 @@ func _check_arena_expansion() -> bool:
 		_spawn_coin()
 
 	_warning_cells.clear()
+	_echo_cells.clear()
+	board_view.set_echo_preview([])
+	_phantom = null
+	_phantom_respawn_timer = 3.5
+	_sync_phantom_visuals()
 	_clear_active_wave()
 	board_view.clear_strike()
 	_hazard_phase = HazardPhase.COOLDOWN
@@ -1570,6 +1635,8 @@ func _spawn_next_hazard() -> void:
 
 func _spawn_rolling_wave() -> void:
 	_warning_cells.clear()
+	_echo_cells.clear()
+	board_view.set_echo_preview([])
 	_active_wave = HazardDirector.generate_wave_attack(
 		_rng,
 		_player_cell,
@@ -1644,6 +1711,7 @@ func _advance_rolling_wave() -> void:
 
 func _spawn_warning_wave() -> void:
 	_clear_active_wave()
+	_echo_cells.clear()
 	var moves_budget: int = mini(GUARANTEED_COIN_REACH_MOVES, _moves_left_for_coin)
 	_warning_cells = HazardDirector.generate_warnings(
 		_rng,
@@ -1656,6 +1724,9 @@ func _spawn_warning_wave() -> void:
 		_board_size,
 		_is_blitz
 	)
+	if HazardDirector.should_attach_echo(_rng, _score, _is_blitz):
+		_echo_cells = HazardDirector.build_echo_cells(_rng, _warning_cells, _wall_cells, _board_size)
+	board_view.set_echo_preview(_echo_cells)
 	_current_warning_duration = HazardDirector.get_warning_duration(_score, _is_blitz)
 	_hazard_phase = HazardPhase.WARNING
 	_hazard_timer = _current_warning_duration
@@ -1670,11 +1741,15 @@ func _resolve_hazard_strike() -> void:
 	if strike_cells.has(_player_cell):
 		if _try_consume_shield("ЩИТ!"):
 			board_view.flash_strike(strike_cells, false)
+			_echo_cells.clear()
+			board_view.set_echo_preview([])
 			_hazard_phase = HazardPhase.COOLDOWN
 			_hazard_timer = 0.65
 			_refresh_state(false)
 			_send_duel_snapshot()
 			return
+		_echo_cells.clear()
+		board_view.set_echo_preview([])
 		_trigger_game_over(strike_cells, "Попал под красный удар!")
 		return
 
@@ -1682,10 +1757,203 @@ func _resolve_hazard_strike() -> void:
 	if _settings.screen_shake:
 		board_view.trigger_shake(4.5, 0.18)
 	board_view.flash_strike(strike_cells, false)
+
+	if not _echo_cells.is_empty():
+		# Эхо-удар: вторая волна через 0.65с на смещённых клетках!
+		_warning_cells = _echo_cells.duplicate()
+		_echo_cells.clear()
+		board_view.set_echo_preview([])
+		_current_warning_duration = ECHO_SECOND_STRIKE_DURATION
+		_hazard_phase = HazardPhase.WARNING
+		_hazard_timer = ECHO_SECOND_STRIKE_DURATION
+		_refresh_state(false)
+		_send_duel_snapshot()
+		return
+
 	_hazard_phase = HazardPhase.COOLDOWN
 	_hazard_timer = HAZARD_COOLDOWN_DURATION
 	_refresh_state(false)
 	_send_duel_snapshot()
+
+
+# ==================== ПРИЗРАЧНЫЕ ВРАЖЕСКИЕ ФИГУРЫ ====================
+
+func _sync_phantom_visuals() -> void:
+	if _phantom == null:
+		board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
+	else:
+		board_view.set_phantom_visuals(
+			true,
+			_phantom.cell,
+			_phantom.enemy_type,
+			_phantom.attack_cells,
+			_phantom.get_progress()
+		)
+
+
+func _try_kill_phantom_at_player() -> bool:
+	if _phantom == null or _phantom.cell != _player_cell:
+		return false
+
+	var reward: int = _phantom.get_kill_reward()
+	var col: Color = Color(1.0, 0.84, 0.28, 1.0)
+	_score += reward
+	_check_and_save_best_score()
+
+	_phantom = null
+	_phantom_respawn_timer = PHANTOM_RESPAWN_COOLDOWN
+	_sync_phantom_visuals()
+
+	_sfx.play_powerup()
+	_vibrate(45)
+	if _settings.screen_shake:
+		board_view.trigger_shake(3.5, 0.14)
+	board_view.spawn_sparks(_player_cell, Color(1.0, 0.30, 0.42, 1.0), 16)
+	board_view.spawn_sparks(_player_cell, col, 10)
+	board_view.spawn_score_popup(_player_cell, "СРУБИЛ! +%d" % reward, col)
+	return true
+
+
+func _try_spawn_phantom() -> void:
+	if _phantom != null:
+		return
+
+	var types: Array[PhantomEnemy.EnemyType] = [
+		PhantomEnemy.EnemyType.ROOK,
+		PhantomEnemy.EnemyType.BISHOP,
+		PhantomEnemy.EnemyType.KNIGHT,
+		PhantomEnemy.EnemyType.PAWN,
+	]
+	var chosen_type: PhantomEnemy.EnemyType = types[_rng.randi_range(0, types.size() - 1)]
+
+	if chosen_type == PhantomEnemy.EnemyType.PAWN:
+		var clear_cols: Array[int] = _find_clear_pawn_columns()
+		if not clear_cols.is_empty():
+			var col_x: int = clear_cols[_rng.randi_range(0, clear_cols.size() - 1)]
+			var spawn_cell: Vector2i = Vector2i(col_x, _board_size - 1)
+			_phantom = PhantomEnemy.new(spawn_cell, PhantomEnemy.EnemyType.PAWN, PhantomEnemy.PAWN_STEP_INTERVAL)
+			_phantom.compute_attack_cells(_wall_cells, _board_size)
+			_sync_phantom_visuals()
+			board_view.spawn_sparks(spawn_cell, PhantomEnemy.get_enemy_color(PhantomEnemy.EnemyType.PAWN), 14)
+			board_view.spawn_score_popup(spawn_cell, "ПЕШКА!", PhantomEnemy.get_enemy_color(PhantomEnemy.EnemyType.PAWN))
+			_sfx.play_wave_tick(0)
+			_send_duel_snapshot()
+			return
+		# Если ни одного полностью свободного столбца нет, выберем другую фигуру
+		var alt: Array[PhantomEnemy.EnemyType] = [
+			PhantomEnemy.EnemyType.ROOK,
+			PhantomEnemy.EnemyType.BISHOP,
+			PhantomEnemy.EnemyType.KNIGHT,
+		]
+		chosen_type = alt[_rng.randi_range(0, alt.size() - 1)]
+
+	var candidates: Array[Vector2i] = []
+	for y: int in range(_board_size):
+		for x: int in range(_board_size):
+			var c: Vector2i = Vector2i(x, y)
+			if c == _player_cell or _wall_cells.has(c) or _find_coin_index(c) != -1:
+				continue
+			if _artifact != null and _artifact.cell == c:
+				continue
+			if absi(c.x - _player_cell.x) + absi(c.y - _player_cell.y) < 3:
+				continue
+			candidates.append(c)
+
+	if candidates.is_empty():
+		_phantom_respawn_timer = 2.0
+		return
+
+	var chosen_cell: Vector2i = candidates[_rng.randi_range(0, candidates.size() - 1)]
+	var dur: float = HazardDirector.get_warning_duration(_score, _is_blitz)
+	_phantom = PhantomEnemy.new(chosen_cell, chosen_type, dur)
+	_phantom.compute_attack_cells(_wall_cells, _board_size)
+	_sync_phantom_visuals()
+	board_view.spawn_sparks(chosen_cell, PhantomEnemy.get_enemy_color(chosen_type), 16)
+	board_view.spawn_score_popup(chosen_cell, "ПРИЗРАК!", PhantomEnemy.get_enemy_color(chosen_type))
+	_sfx.play_wave_tick(0)
+	_send_duel_snapshot()
+
+
+func _find_clear_pawn_columns() -> Array[int]:
+	var cols: Array[int] = []
+	for x: int in range(_board_size):
+		var has_wall: bool = false
+		for y: int in range(_board_size):
+			if _wall_cells.has(Vector2i(x, y)):
+				has_wall = true
+				break
+		if has_wall:
+			continue
+		var bottom: Vector2i = Vector2i(x, _board_size - 1)
+		if bottom == _player_cell or _find_coin_index(bottom) != -1:
+			continue
+		if _artifact != null and _artifact.cell == bottom:
+			continue
+		cols.append(x)
+	return cols
+
+
+func _resolve_phantom_turn() -> void:
+	if _phantom == null:
+		return
+
+	var hit_cells: Array[Vector2i] = _phantom.attack_cells.duplicate()
+	if hit_cells.has(_player_cell):
+		if _try_consume_shield("ЩИТ!"):
+			board_view.flash_strike(hit_cells, false)
+			_reset_phantom_timer()
+			_sync_phantom_visuals()
+			_refresh_state(false)
+			_send_duel_snapshot()
+			return
+		_trigger_game_over(hit_cells, "Атакован: %s!" % PhantomEnemy.get_enemy_name(_phantom.enemy_type))
+		return
+
+	if _phantom.enemy_type == PhantomEnemy.EnemyType.PAWN:
+		_sfx.play_wave_tick(1)
+	else:
+		_sfx.play_strike()
+		board_view.flash_strike(hit_cells, false)
+		if _settings.screen_shake:
+			board_view.trigger_shake(2.8, 0.12)
+
+	var blocked: Array[Vector2i] = []
+	for coin: CoinData in _coins:
+		blocked.append(coin.cell)
+	if _artifact != null:
+		blocked.append(_artifact.cell)
+
+	var next_cell: Vector2i = _phantom.pick_next_move_cell(_wall_cells, blocked, _player_cell, _board_size, _rng)
+	_phantom.cell = next_cell
+
+	if _phantom.enemy_type == PhantomEnemy.EnemyType.PAWN and _phantom.cell.y == 0:
+		# Превращение Пешки в Призрачного Ферзя на верхней грани!
+		_phantom.enemy_type = PhantomEnemy.EnemyType.QUEEN
+		_phantom.attack_duration = PhantomEnemy.QUEEN_ATTACK_INTERVAL
+		_phantom.attack_timer = PhantomEnemy.QUEEN_ATTACK_INTERVAL
+		_sfx.play_expand()
+		_vibrate(50)
+		board_view.spawn_sparks(_phantom.cell, Color(1.0, 0.24, 0.56, 1.0), 22)
+		board_view.show_arena_banner("ПЕШКА → ФЕРЗЬ!", "Атаки каждые 0.8с — сруби её!")
+	else:
+		_reset_phantom_timer()
+
+	_phantom.compute_attack_cells(_wall_cells, _board_size)
+	_sync_phantom_visuals()
+	_refresh_state(false)
+	_send_duel_snapshot()
+
+
+func _reset_phantom_timer() -> void:
+	if _phantom == null:
+		return
+	var next_dur: float = HazardDirector.get_warning_duration(_score, _is_blitz)
+	if _phantom.enemy_type == PhantomEnemy.EnemyType.PAWN:
+		next_dur = PhantomEnemy.PAWN_STEP_INTERVAL
+	elif _phantom.enemy_type == PhantomEnemy.EnemyType.QUEEN:
+		next_dur = PhantomEnemy.QUEEN_ATTACK_INTERVAL
+	_phantom.attack_duration = next_dur
+	_phantom.attack_timer = next_dur
 
 
 func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:

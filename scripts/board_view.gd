@@ -40,6 +40,7 @@ var _tex_hazard_rune: Texture2D
 var _tex_pieces: Dictionary = {}
 var _tex_coins: Dictionary = {}
 var _tex_artifacts: Dictionary = {}
+var _tex_enemies: Dictionary = {}
 var _pixel_font: Font
 
 var _board_size: int = ChessRules.DEFAULT_BOARD_SIZE
@@ -57,6 +58,12 @@ var _slow_active: bool = false
 var _teleport_targeting: bool = false
 var _warning_cells: Array[Vector2i] = []
 var _warning_progress: float = 0.0
+var _echo_preview_cells: Array[Vector2i] = []
+var _phantom_active: bool = false
+var _phantom_cell: Vector2i = Vector2i(-1, -1)
+var _phantom_type: PhantomEnemy.EnemyType = PhantomEnemy.EnemyType.ROOK
+var _phantom_attack_cells: Array[Vector2i] = []
+var _phantom_progress: float = 0.0
 var _wave_path_cells: Array[Vector2i] = []
 var _wave_next_cells: Array[Vector2i] = []
 var _wave_burning_cells: Array[Vector2i] = []
@@ -129,6 +136,12 @@ func _load_assets() -> void:
 	_tex_artifacts[ArtifactData.ArtifactType.HOURGLASS] = load("res://assets/sprites/artifact_hourglass.png") as Texture2D
 	_tex_artifacts[ArtifactData.ArtifactType.QUEEN_CROWN] = load("res://assets/sprites/artifact_crown.png") as Texture2D
 	_tex_artifacts[ArtifactData.ArtifactType.TELEPORT] = load("res://assets/sprites/artifact_teleport.png") as Texture2D
+
+	_tex_enemies[PhantomEnemy.EnemyType.ROOK] = load("res://assets/sprites/enemy_rook.png") as Texture2D
+	_tex_enemies[PhantomEnemy.EnemyType.BISHOP] = load("res://assets/sprites/enemy_bishop.png") as Texture2D
+	_tex_enemies[PhantomEnemy.EnemyType.KNIGHT] = load("res://assets/sprites/enemy_knight.png") as Texture2D
+	_tex_enemies[PhantomEnemy.EnemyType.PAWN] = load("res://assets/sprites/enemy_pawn.png") as Texture2D
+	_tex_enemies[PhantomEnemy.EnemyType.QUEEN] = load("res://assets/sprites/enemy_queen.png") as Texture2D
 
 	if ResourceLoader.exists("res://assets/fonts/PressStart2P-Regular.ttf"):
 		_pixel_font = load("res://assets/fonts/PressStart2P-Regular.ttf") as Font
@@ -274,6 +287,26 @@ func set_artifact_and_buffs(artifact: ArtifactData, has_shield: bool, slow_activ
 	_has_shield = has_shield
 	_slow_active = slow_active
 	_teleport_targeting = teleport_targeting
+	queue_redraw()
+
+
+func set_echo_preview(cells: Array[Vector2i]) -> void:
+	_echo_preview_cells = cells.duplicate()
+	queue_redraw()
+
+
+func set_phantom_visuals(
+	active: bool,
+	cell: Vector2i,
+	enemy_type: PhantomEnemy.EnemyType,
+	attack_cells: Array[Vector2i],
+	progress: float
+) -> void:
+	_phantom_active = active
+	_phantom_cell = cell
+	_phantom_type = enemy_type
+	_phantom_attack_cells = attack_cells.duplicate()
+	_phantom_progress = clampf(progress, 0.0, 1.0)
 	queue_redraw()
 
 
@@ -538,6 +571,37 @@ func _draw() -> void:
 			var sigil_tint: Color = Color(1.0, 0.85 + 0.15 * _warning_progress, 0.85, (0.55 + 0.45 * _warning_progress) * urgent_pulse)
 			draw_texture(_tex_hazard_rune, wpos, sigil_tint)
 
+	# 5а. Предпросмотр Эхо-удара (вторая волна со сдвигом на 1 клетку — янтарные уголки + "II")
+	if not _echo_preview_cells.is_empty():
+		var echo_a: float = 0.45 + 0.25 * sin(_anim_time * 8.0)
+		var echo_col: Color = Color(1.0, 0.72, 0.22, echo_a)
+		var echo_font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
+		for ecell: Vector2i in _echo_preview_cells:
+			var epos: Vector2 = grid_to_local_pos(ecell)
+			draw_rect(Rect2(epos.x + 2.0, epos.y + 2.0, 28.0, 28.0), Color(1.0, 0.65, 0.15, 0.10), true)
+			_draw_corner_brackets(epos, 3.0, 5.0, echo_col)
+			draw_string(echo_font, epos + Vector2(21.0, 10.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, echo_col)
+
+	# 5а2. Зона атаки Призрачной фигуры (багрово-пурпурная зарядка; блокируется стенами!)
+	if _phantom_active and not _phantom_attack_cells.is_empty():
+		var p_urgent: float = 1.0 if _phantom_progress < 0.7 else (0.72 + 0.28 * sin(_anim_time * 26.0))
+		var p_charge: float = roundf(lerpf(4.0, float(TILE_SIZE - 8), _phantom_progress))
+		var p_col_bg: Color = Color(0.76, 0.08, 0.34, 0.18)
+		var p_col_fill: Color = Color(0.95, 0.16, 0.44, (0.22 + 0.34 * _phantom_progress) * p_urgent)
+		var p_col_border: Color = Color(1.0, 0.32, 0.56, (0.50 + 0.45 * _phantom_progress) * p_urgent)
+		for pcell: Vector2i in _phantom_attack_cells:
+			var ppos: Vector2 = grid_to_local_pos(pcell)
+			var pcenter: Vector2 = grid_to_local_center(pcell)
+			draw_rect(Rect2(ppos.x + 1.0, ppos.y + 1.0, 30.0, 30.0), p_col_bg, true)
+			draw_rect(
+				Rect2(roundf(pcenter.x - p_charge * 0.5), roundf(pcenter.y - p_charge * 0.5), p_charge, p_charge),
+				p_col_fill,
+				true
+			)
+			draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), p_col_border, false, 1.0)
+			if _phantom_type == PhantomEnemy.EnemyType.PAWN and pcell == _phantom_cell + Vector2i(0, -1):
+				_draw_wave_chevron(pcenter, Vector2i(0, -1), Color(1.0, 0.80, 0.45, 0.95))
+
 	# 5б. Волновая атака (путь волны -> остывающий след -> надвигающийся фронт -> горящая волна)
 	for pcell: Vector2i in _wave_path_cells:
 		var ppos: Vector2 = grid_to_local_pos(pcell)
@@ -572,14 +636,19 @@ func _draw() -> void:
 			var mpos: Vector2 = grid_to_local_pos(move_cell)
 			var has_matching_coin: bool = _has_matching_coin_at(move_cell)
 			var has_artifact: bool = (_artifact != null and _artifact.cell == move_cell)
-			var is_danger: bool = _warning_cells.has(move_cell) or _wave_next_cells.has(move_cell) or _wave_burning_cells.has(move_cell)
+			var has_phantom: bool = (_phantom_active and _phantom_cell == move_cell)
+			var is_danger: bool = _warning_cells.has(move_cell) or _wave_next_cells.has(move_cell) or _wave_burning_cells.has(move_cell) or (_phantom_active and _phantom_attack_cells.has(move_cell))
 
 			if _teleport_targeting:
-				var tp_fill: Color = Color(0.76, 0.36, 1.0, 0.22) if has_matching_coin else Color(0.68, 0.32, 0.96, 0.11)
-				var tp_brk: Color = COLOR_COIN_TARGET_BRACKET if has_matching_coin else (COLOR_MOVE_DANGER if is_danger else Color(0.84, 0.52, 1.0, 0.86))
+				var tp_fill: Color = Color(0.76, 0.36, 1.0, 0.22) if (has_matching_coin or has_phantom) else Color(0.68, 0.32, 0.96, 0.11)
+				var tp_brk: Color = COLOR_COIN_TARGET_BRACKET if (has_matching_coin or has_phantom) else (COLOR_MOVE_DANGER if is_danger else Color(0.84, 0.52, 1.0, 0.86))
 				if not is_danger:
 					draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), tp_fill, true)
-				_draw_corner_brackets(mpos, 3.0 + (pulse_px if has_matching_coin else 0.0), 5.0, tp_brk)
+				_draw_corner_brackets(mpos, 3.0 + (pulse_px if (has_matching_coin or has_phantom) else 0.0), 5.0, tp_brk)
+			elif has_phantom:
+				# Призрака можно срубить этим ходом — яркая золотисто-алая цель!
+				draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), Color(1.0, 0.82, 0.24, 0.24), true)
+				_draw_corner_brackets(mpos, 1.0 + pulse_px, 7.0, Color(1.0, 0.88, 0.30, 0.98))
 			elif has_matching_coin or has_artifact:
 				if not is_danger:
 					draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), COLOR_COIN_TARGET_FILL, true)
@@ -653,6 +722,20 @@ func _draw() -> void:
 		var badge_font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
 		draw_rect(Rect2(apos.x + 21.0, apos.y + 21.0, 10.0, 10.0), Color(0.06, 0.05, 0.10, 0.9), true)
 		draw_string(badge_font, apos + Vector2(23.0, 29.0), "%d" % _artifact.moves_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, acol)
+
+	# 9в. Призрачная вражеская фигура (Ладья / Слон / Конь / Пешка -> Ферзь)
+	if _phantom_active and ChessRules.is_inside_board(_phantom_cell, _board_size):
+		var ph_pos: Vector2 = grid_to_local_pos(_phantom_cell)
+		var ph_bob: float = roundf(sin(_anim_time * 6.0) * 1.5)
+		var ph_col: Color = PhantomEnemy.get_enemy_color(_phantom_type)
+		var aura_a: float = 0.20 + 0.14 * sin(_anim_time * 9.0)
+		draw_rect(Rect2(ph_pos.x + 3.0, ph_pos.y + 3.0, 26.0, 26.0), Color(ph_col.r, ph_col.g, ph_col.b, aura_a), true)
+		var ph_tex: Texture2D = _tex_enemies.get(_phantom_type) as Texture2D
+		if ph_tex != null:
+			draw_texture(ph_tex, ph_pos + Vector2(0.0, ph_bob - 1.0))
+		# Полоска зарядки атаки прямо под призраком
+		draw_rect(Rect2(ph_pos.x + 4.0, ph_pos.y + 27.0, 24.0, 3.0), Color(0.08, 0.04, 0.10, 0.9), true)
+		draw_rect(Rect2(ph_pos.x + 4.0, ph_pos.y + 27.0, roundf(24.0 * _phantom_progress), 3.0), ph_col, true)
 
 	# 10. Призрачный шлейф рывка игрока (afterimage)
 	for ghost: Dictionary in _afterimages:

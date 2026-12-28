@@ -9,6 +9,7 @@ const BASE_WARNING_DURATION: float = 2.2
 const MIN_WARNING_DURATION: float = 1.5
 const SPEEDUP_STEP_SCORE: int = 100
 const SPEEDUP_STEP_SECONDS: float = 0.1
+const ECHO_UNLOCK_SCORE: int = 100
 const WAVE_UNLOCK_SCORE: int = 250
 
 enum PatternType {
@@ -77,6 +78,56 @@ static func should_spawn_wave_attack(rng: RandomNumberGenerator, score: int, is_
 		return false
 	var chance: float = 0.42 if score < 750 else 0.50
 	return rng.randf() < chance
+
+
+static func should_attach_echo(rng: RandomNumberGenerator, score: int, is_blitz: bool = false) -> bool:
+	if is_blitz:
+		return rng.randf() < 0.40
+	if score < ECHO_UNLOCK_SCORE:
+		return false
+	return rng.randf() < 0.36
+
+
+## Строит клетки 2-й волны (Эхо-удар): сдвиг основной атаки на 1 клетку в сторону,
+## исключая клетки 1-го удара (чтобы место 1-го удара было безопасным окном для "шахматного танца").
+static func build_echo_cells(
+	rng: RandomNumberGenerator,
+	primary_cells: Array[Vector2i],
+	wall_cells: Array[Vector2i],
+	board_size: int
+) -> Array[Vector2i]:
+	if primary_cells.is_empty():
+		return []
+
+	var dirs: Array[Vector2i] = [
+		Vector2i(1, 0),
+		Vector2i(-1, 0),
+		Vector2i(0, 1),
+		Vector2i(0, -1),
+	]
+	var max_cells: int = floori(float(board_size * board_size - wall_cells.size()) * 0.55)
+	var best: Array[Vector2i] = []
+
+	for _i: int in range(dirs.size()):
+		var idx: int = rng.randi_range(0, dirs.size() - 1)
+		var shift: Vector2i = dirs[idx]
+		dirs.remove_at(idx)
+
+		var shifted: Array[Vector2i] = []
+		for c: Vector2i in primary_cells:
+			var nc: Vector2i = c + shift
+			if not ChessRules.is_inside_board(nc, board_size):
+				continue
+			if wall_cells.has(nc) or primary_cells.has(nc) or shifted.has(nc):
+				continue
+			shifted.append(nc)
+
+		if shifted.size() >= 2 and shifted.size() <= max_cells:
+			return shifted
+		if shifted.size() > best.size() and shifted.size() <= max_cells:
+			best = shifted
+
+	return best
 
 
 static func generate_warnings(
