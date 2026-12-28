@@ -114,7 +114,8 @@ enum HazardPhase {
 @onready var menu_controls_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuControlsLabel
 @onready var menu_play_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuPlayButton
 @onready var menu_blitz_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuBlitzButton
-@onready var menu_duel_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuDuelButton
+@onready var menu_runner_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow2/MenuRunnerButton
+@onready var menu_duel_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow2/MenuDuelButton
 @onready var menu_records_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuRecordsButton
 @onready var menu_how_to_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuHowToButton
 @onready var menu_settings_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow/MenuSettingsButton
@@ -163,6 +164,7 @@ var _duel_lobby_open: bool = false
 var _rebinding_action: String = ""
 
 var _is_blitz: bool = false
+var _is_runner: bool = false
 var _is_duel: bool = false
 var _duel_room_code: String = ""
 var _discovered_host_ip: String = ""
@@ -182,6 +184,13 @@ var _player_cell: Vector2i = START_CELL_CLASSIC
 var _current_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _valid_moves: Array[Vector2i] = []
 var _wall_cells: Array[Vector2i] = []
+var _pit_cells: Array[Vector2i] = []
+var _runner_rows_traveled: int = 0
+var _runner_world_scroll: int = 0
+var _runner_highest_world_y: int = 0
+var _runner_scroll_accum: float = 0.0
+var _runner_next_rune_row: int = 14
+var _runner_next_enemy_row: int = RunnerDirector.ENEMIES_UNLOCK_ROW
 var _coins: Array[CoinData] = []
 var _warning_cells: Array[Vector2i] = []
 var _echo_cells: Array[Vector2i] = []
@@ -289,7 +298,7 @@ func _connect_signals() -> void:
 	rook_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.ROOK))
 	bishop_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.BISHOP))
 	knight_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.KNIGHT))
-	restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz))
+	restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz, _is_runner))
 	pause_hud_button.pressed.connect(_toggle_pause)
 
 	duel_rook_btn.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.ROOK))
@@ -297,13 +306,14 @@ func _connect_signals() -> void:
 	duel_knight_btn.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.KNIGHT))
 	duel_leave_btn.pressed.connect(_enter_main_menu)
 
-	play_again_button.pressed.connect(func() -> void: _start_new_run(_is_blitz))
+	play_again_button.pressed.connect(func() -> void: _start_new_run(_is_blitz, _is_runner))
 	game_over_menu_button.pressed.connect(_enter_main_menu)
 	duel_rematch_button.pressed.connect(_on_duel_rematch_pressed)
 	duel_menu_button.pressed.connect(_enter_main_menu)
 
-	menu_play_button.pressed.connect(func() -> void: _start_new_run(false))
-	menu_blitz_button.pressed.connect(func() -> void: _start_new_run(true))
+	menu_play_button.pressed.connect(func() -> void: _start_new_run(false, false))
+	menu_blitz_button.pressed.connect(func() -> void: _start_new_run(true, false))
+	menu_runner_button.pressed.connect(func() -> void: _start_new_run(false, true))
 	menu_duel_button.pressed.connect(_open_duel_lobby)
 	menu_records_button.pressed.connect(_open_records)
 	menu_how_to_button.pressed.connect(_open_how_to)
@@ -327,7 +337,7 @@ func _connect_signals() -> void:
 	_duel.error_occurred.connect(_on_duel_error)
 
 	pause_resume_button.pressed.connect(_resume_game)
-	pause_restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz))
+	pause_restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz, _is_runner))
 	pause_settings_button.pressed.connect(_open_settings)
 	pause_menu_button.pressed.connect(_enter_main_menu)
 
@@ -489,10 +499,22 @@ func _process(delta: float) -> void:
 				_resolve_phantom_turn()
 			else:
 				_sync_phantom_visuals()
-		elif _is_blitz or _score >= PHANTOM_UNLOCK_SCORE:
+		elif not _is_runner and (_is_blitz or _score >= PHANTOM_UNLOCK_SCORE):
 			_phantom_respawn_timer -= hazard_delta
 			if _phantom_respawn_timer <= 0.0:
 				_try_spawn_phantom()
+
+	# Движение бесконечной дороги в режиме «Забег» (ускоряется с 1.0x до 1.5x!)
+	if _is_runner and _app_state == AppState.PLAYING and _hazard_phase != HazardPhase.WAITING_FIRST_MOVE:
+		var row_interval: float = RunnerDirector.get_row_interval(_runner_rows_traveled)
+		_runner_scroll_accum += hazard_delta
+		var cliff_prog: float = clampf(_runner_scroll_accum / maxf(row_interval, 0.05), 0.0, 1.0)
+		board_view.set_runner_state(true, _pit_cells, cliff_prog)
+		if _hazard_phase == HazardPhase.COOLDOWN:
+			danger_bar.value = cliff_prog
+		if _runner_scroll_accum >= row_interval:
+			_runner_scroll_accum -= row_interval
+			_advance_runner_row()
 
 	if _is_duel:
 		_duel_sync_accum += delta
@@ -557,7 +579,7 @@ func _input(event: InputEvent) -> void:
 	if _app_state == AppState.GAME_OVER:
 		if not _is_duel and key_event.keycode == _settings.key_restart:
 			get_viewport().set_input_as_handled()
-			_start_new_run(_is_blitz)
+			_start_new_run(_is_blitz, _is_runner)
 		return
 
 	if _app_state != AppState.PLAYING:
@@ -570,7 +592,7 @@ func _input(event: InputEvent) -> void:
 	elif key_event.keycode == _settings.key_knight:
 		_switch_piece(ChessRules.PieceType.KNIGHT)
 	elif not _is_duel and key_event.keycode == _settings.key_restart:
-		_start_new_run(_is_blitz)
+		_start_new_run(_is_blitz, _is_runner)
 
 
 func _style_form_buttons() -> void:
@@ -592,6 +614,9 @@ func _style_form_button(btn: Button, piece: ChessRules.PieceType) -> void:
 func _enter_main_menu() -> void:
 	_duel.disconnect_from_server()
 	_is_duel = false
+	_is_runner = false
+	_pit_cells.clear()
+	board_view.set_runner_state(false, [], 0.0)
 	_duel_opponent_connected = false
 	_app_state = AppState.MAIN_MENU
 	_settings_open = false
@@ -606,7 +631,7 @@ func _enter_main_menu() -> void:
 	_refresh_state(false)
 
 
-func _start_new_run(blitz: bool) -> void:
+func _start_new_run(blitz: bool, runner: bool = false) -> void:
 	_duel.disconnect_from_server()
 	_is_duel = false
 	_duel_opponent_connected = false
@@ -619,21 +644,22 @@ func _start_new_run(blitz: bool) -> void:
 	_app_state = AppState.PLAYING
 	_apply_singleplayer_layout()
 	_sfx.set_music_ducked(false)
-	_prepare_board_for_new_run(blitz)
+	_prepare_board_for_new_run(blitz, -1, runner)
 	_update_overlays()
 	_refresh_state(false)
 
 
-func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1) -> void:
+func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool = false) -> void:
 	if fixed_seed > 0:
 		_rng.seed = fixed_seed
 	else:
 		_rng.randomize()
 
-	_is_blitz = blitz
-	_arena_stage = 1 if _is_blitz else 0
-	_board_size = ArenaPatterns.get_board_size(_arena_stage)
-	_player_cell = START_CELL_BLITZ if _is_blitz else START_CELL_CLASSIC
+	_is_runner = runner
+	_is_blitz = blitz and (not _is_runner)
+	_arena_stage = 2 if _is_runner else (1 if _is_blitz else 0)
+	_board_size = RunnerDirector.RUNNER_BOARD_SIZE if _is_runner else ArenaPatterns.get_board_size(_arena_stage)
+	_player_cell = Vector2i(4, _board_size - 3) if _is_runner else (START_CELL_BLITZ if _is_blitz else START_CELL_CLASSIC)
 	_current_piece = ChessRules.PieceType.ROOK
 	_score = 0
 	_is_new_record = false
@@ -643,6 +669,13 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1) -> void:
 	_combo = 0
 	_max_combo = 0
 	_coins_collected = 0
+	_pit_cells.clear()
+	_runner_rows_traveled = 0
+	_runner_world_scroll = 0
+	_runner_highest_world_y = _board_size - 1 - _player_cell.y
+	_runner_scroll_accum = 0.0
+	_runner_next_rune_row = 14
+	_runner_next_enemy_row = RunnerDirector.ENEMIES_UNLOCK_ROW
 
 	_artifact = null
 	_next_artifact_coin = FIRST_ARTIFACT_COIN
@@ -656,7 +689,7 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1) -> void:
 
 	_hazard_phase = HazardPhase.WAITING_FIRST_MOVE
 	_hazard_timer = 0.0
-	_current_warning_duration = HazardDirector.get_warning_duration(0, _is_blitz)
+	_current_warning_duration = RunnerDirector.get_warning_duration(0) if _is_runner else HazardDirector.get_warning_duration(0, _is_blitz)
 	_active_wave = null
 	_wave_step_index = -1
 	_wave_burning_cells.clear()
@@ -670,17 +703,33 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1) -> void:
 	board_view.clear_wave_visuals()
 	board_view.set_echo_preview([])
 	board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
+	board_view.set_runner_state(_is_runner, _pit_cells, 0.0)
 	board_view.clear_popups()
 	board_view.clear_banner()
 
-	_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
-	for _i: int in range(TARGET_COIN_COUNT):
-		_spawn_coin()
-
-	if _is_duel:
-		board_view.show_arena_banner("ДУЭЛЬ НА ОЧКИ!", "Набери больше соперника!")
-	elif _is_blitz:
-		board_view.show_arena_banner("РЕЖИМ БЛИЦ!", "Макс. скорость атак!")
+	if _is_runner:
+		_wall_cells.clear()
+		# Начальная дорога впереди игрока (ряды 0..4), оставляя старт чистым
+		for ry: int in range(0, 5):
+			var cnt: int = 1 if ry >= 3 else 2
+			for _k: int in range(cnt):
+				var wx: int = _rng.randi_range(0, _board_size - 1)
+				if ry >= 3 and absi(wx - _player_cell.x) <= 1:
+					continue
+				var wc: Vector2i = Vector2i(wx, ry)
+				if not _wall_cells.has(wc):
+					_wall_cells.append(wc)
+		_spawn_runner_coin_in_row(1)
+		_spawn_runner_coin_in_row(3)
+		board_view.show_arena_banner("РЕЖИМ ЗАБЕГ!", "Беги вверх! Дорога ускоряется до 1.5x!")
+	else:
+		_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
+		for _i: int in range(TARGET_COIN_COUNT):
+			_spawn_coin()
+		if _is_duel:
+			board_view.show_arena_banner("ДУЭЛЬ НА ОЧКИ!", "Набери больше соперника!")
+		elif _is_blitz:
+			board_view.show_arena_banner("РЕЖИМ БЛИЦ!", "Макс. скорость атак!")
 
 
 # ==================== ЛОКАЛЬНАЯ ДУЭЛЬ ПО WI-FI / ТОЧКЕ ДОСТУПА ====================
@@ -1349,33 +1398,45 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		is_queen_free_move = true
 
 	var expanded: bool = false
-	if killed_phantom:
+	if killed_phantom and not _is_runner:
 		expanded = _check_arena_expansion()
 
 	if _try_collect_coin_at_player():
 		_moves_since_last_coin = 0
 		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
-		if not expanded:
+		if not expanded and not _is_runner:
 			expanded = _check_arena_expansion()
-		_maybe_spawn_artifact()
+		if not _is_runner:
+			_maybe_spawn_artifact()
 	else:
 		if not picked_artifact and not killed_phantom:
 			_sfx.play_move()
-		if killed_phantom and not is_queen_free_move:
-			_moves_since_last_coin = maxi(_moves_since_last_coin - 1, 0)
-		elif not is_queen_free_move:
-			if _moves_since_last_coin > COMBO_MAX_MOVES:
-				_combo = 0
-			_moves_left_for_coin -= 1
-			if _moves_left_for_coin <= 0:
-				if _try_consume_shield("ЩИТ! +5х"):
-					_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
-					_moves_since_last_coin = 0
-				else:
-					_warning_cells.clear()
-					_clear_active_wave()
-					_trigger_game_over([], "Не взял монету за 5 ходов!")
-					return
+		if not _is_runner:
+			if killed_phantom and not is_queen_free_move:
+				_moves_since_last_coin = maxi(_moves_since_last_coin - 1, 0)
+			elif not is_queen_free_move:
+				if _moves_since_last_coin > COMBO_MAX_MOVES:
+					_combo = 0
+				_moves_left_for_coin -= 1
+				if _moves_left_for_coin <= 0:
+					if _try_consume_shield("ЩИТ! +5х"):
+						_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
+						_moves_since_last_coin = 0
+					else:
+						_warning_cells.clear()
+						_clear_active_wave()
+						_trigger_game_over([], "Не взял монету за 5 ходов!")
+						return
+
+	if _is_runner:
+		_on_runner_player_stepped()
+		if _app_state != AppState.PLAYING:
+			return
+		if _hazard_phase == HazardPhase.WAITING_FIRST_MOVE:
+			_hazard_phase = HazardPhase.COOLDOWN
+			_hazard_timer = 1.1
+		_refresh_state(true)
+		return
 
 	if expanded:
 		_refresh_state(false)
@@ -1455,14 +1516,25 @@ func _execute_teleport(target_cell: Vector2i) -> void:
 	_vibrate(35)
 
 	var expanded: bool = false
-	if _try_kill_phantom_at_player():
+	if _try_kill_phantom_at_player() and not _is_runner:
 		expanded = _check_arena_expansion()
 	if _try_collect_coin_at_player():
 		_moves_since_last_coin = 0
 		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
-		if not expanded:
+		if not expanded and not _is_runner:
 			expanded = _check_arena_expansion()
-		_maybe_spawn_artifact()
+		if not _is_runner:
+			_maybe_spawn_artifact()
+
+	if _is_runner:
+		_on_runner_player_stepped()
+		if _app_state != AppState.PLAYING:
+			return
+		if _hazard_phase == HazardPhase.WAITING_FIRST_MOVE:
+			_hazard_phase = HazardPhase.COOLDOWN
+			_hazard_timer = 1.1
+		_refresh_state(false)
+		return
 
 	if expanded:
 		_refresh_state(false)
@@ -1479,16 +1551,26 @@ func _execute_teleport(target_cell: Vector2i) -> void:
 
 
 func _get_teleport_target_cells() -> Array[Vector2i]:
+	var blocked: Array[Vector2i] = _get_blocked_cells()
 	var cells: Array[Vector2i] = []
 	for y: int in range(_board_size):
 		for x: int in range(_board_size):
 			var c: Vector2i = Vector2i(x, y)
-			if c == _player_cell or _wall_cells.has(c):
+			if c == _player_cell or blocked.has(c):
 				continue
 			if _hazard_phase == HazardPhase.WAVE_ROLLING and _wave_burning_cells.has(c):
 				continue
 			cells.append(c)
 	return cells
+
+
+func _get_blocked_cells() -> Array[Vector2i]:
+	if _pit_cells.is_empty():
+		return _wall_cells
+	var combined: Array[Vector2i] = _wall_cells.duplicate()
+	for p: Vector2i in _pit_cells:
+		combined.append(p)
+	return combined
 
 
 func _maybe_spawn_artifact() -> void:
@@ -1560,7 +1642,8 @@ func _try_collect_coin_at_player() -> bool:
 	board_view.spawn_score_popup(_player_cell, popup_text, coin_color)
 
 	_check_and_save_best_score()
-	_spawn_coin()
+	if not _is_runner:
+		_spawn_coin()
 	return true
 
 
@@ -1637,10 +1720,241 @@ func _clear_active_wave() -> void:
 
 
 func _spawn_next_hazard() -> void:
+	if _is_runner:
+		_spawn_runner_hazard()
+		return
 	if HazardDirector.should_spawn_wave_attack(_rng, _score, _is_blitz):
 		_spawn_rolling_wave()
 	else:
 		_spawn_warning_wave()
+
+
+func _spawn_runner_hazard() -> void:
+	if _runner_rows_traveled < RunnerDirector.HAZARDS_UNLOCK_ROW:
+		_hazard_phase = HazardPhase.COOLDOWN
+		_hazard_timer = 1.0
+		return
+
+	var blocked: Array[Vector2i] = _get_blocked_cells()
+	if _runner_rows_traveled >= RunnerDirector.WAVES_UNLOCK_ROW and _rng.randf() < 0.40:
+		_warning_cells.clear()
+		_echo_cells.clear()
+		board_view.set_echo_preview([])
+		_active_wave = RunnerDirector.generate_simple_wave(_rng, _player_cell, blocked, _board_size)
+		if not _active_wave.is_empty():
+			_wave_step_index = -1
+			_wave_burning_cells.clear()
+			_hazard_phase = HazardPhase.WAVE_TELEGRAPH
+			_current_warning_duration = _active_wave.telegraph_duration
+			_hazard_timer = _active_wave.telegraph_duration
+			board_view.set_wave_visuals(
+				_active_wave.get_upcoming_cells(1),
+				_active_wave.get_step_cells(0),
+				[],
+				[],
+				_active_wave.direction
+			)
+			_refresh_state(true)
+			return
+
+	_clear_active_wave()
+	_echo_cells.clear()
+	board_view.set_echo_preview([])
+	_warning_cells = RunnerDirector.generate_simple_warning(_rng, _player_cell, blocked, _board_size)
+	if _warning_cells.is_empty():
+		_hazard_phase = HazardPhase.COOLDOWN
+		_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN
+		return
+	_current_warning_duration = RunnerDirector.get_warning_duration(_runner_rows_traveled)
+	_hazard_phase = HazardPhase.WARNING
+	_hazard_timer = _current_warning_duration
+	_refresh_state(true)
+
+
+# ==================== РЕЖИМ «ЗАБЕГ» (БЕСКОНЕЧНАЯ ДОРОГА) ====================
+
+func _on_runner_player_stepped() -> void:
+	var world_y: int = _runner_world_scroll + (_board_size - 1 - _player_cell.y)
+	if world_y > _runner_highest_world_y:
+		var gained_rows: int = world_y - _runner_highest_world_y
+		_runner_highest_world_y = world_y
+		_score += gained_rows * 5
+		_check_and_save_best_score()
+
+	# Если игрок рванул далеко вперёд (в верхнюю треть доски) — дорога сразу подтягивается за ним!
+	while _player_cell.y <= 2 and _app_state == AppState.PLAYING:
+		_runner_scroll_accum = 0.0
+		_advance_runner_row()
+
+
+func _advance_runner_row() -> void:
+	_runner_world_scroll += 1
+	_runner_rows_traveled += 1
+
+	_player_cell.y += 1
+	_wall_cells = _shift_cells_down(_wall_cells)
+	_pit_cells = _shift_cells_down(_pit_cells)
+	_warning_cells = _shift_cells_down(_warning_cells)
+	_echo_cells = _shift_cells_down(_echo_cells)
+	board_view.set_echo_preview(_echo_cells)
+
+	var ci: int = _coins.size() - 1
+	while ci >= 0:
+		_coins[ci].cell.y += 1
+		if _coins[ci].cell.y >= _board_size:
+			_coins.remove_at(ci)
+		ci -= 1
+
+	if _artifact != null:
+		_artifact.cell.y += 1
+		if _artifact.cell.y >= _board_size:
+			_artifact = null
+
+	if _phantom != null:
+		_phantom.cell.y += 1
+		if _phantom.cell.y >= _board_size:
+			_phantom = null
+		else:
+			_phantom.compute_attack_cells(_get_blocked_cells(), _board_size)
+
+	if _active_wave != null:
+		var shifted_steps: Array = []
+		for step_arr: Variant in _active_wave.steps:
+			var s_cells: Array[Vector2i] = _shift_cells_down(step_arr as Array[Vector2i])
+			if not s_cells.is_empty():
+				shifted_steps.append(s_cells)
+		_active_wave.steps = shifted_steps
+		_wave_burning_cells = _shift_cells_down(_wave_burning_cells)
+		if _active_wave.is_empty() or _wave_step_index >= _active_wave.step_count():
+			_clear_active_wave()
+			if _hazard_phase == HazardPhase.WAVE_TELEGRAPH or _hazard_phase == HazardPhase.WAVE_ROLLING:
+				_hazard_phase = HazardPhase.COOLDOWN
+				_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN
+
+	# Генерируем новый верхний ряд (y = 0) с BFS-гарантией проходимости
+	var row_data: Dictionary = RunnerDirector.generate_top_row(_rng, _runner_rows_traveled, _wall_cells, _pit_cells, _board_size)
+	for w: Vector2i in (row_data["walls"] as Array[Vector2i]):
+		_wall_cells.append(w)
+	for p: Vector2i in (row_data["pits"] as Array[Vector2i]):
+		_pit_cells.append(p)
+
+	if _coins.size() < 3 and _rng.randf() < 0.55:
+		_spawn_runner_coin_in_row(0)
+
+	if _artifact == null and _runner_rows_traveled >= _runner_next_rune_row:
+		_spawn_runner_artifact_in_row(0)
+		_runner_next_rune_row = _runner_rows_traveled + 16
+
+	if _phantom == null and _runner_rows_traveled >= _runner_next_enemy_row:
+		_spawn_runner_enemy_in_row(0)
+		_runner_next_enemy_row = _runner_rows_traveled + 18
+
+	# Проверка падения с обрыва снизу!
+	if _player_cell.y >= _board_size:
+		if _try_consume_shield("ЩИТ! +2р"):
+			var rescue_y: int = _board_size - 3
+			var rescue_cell: Vector2i = _find_nearest_safe_runner_cell(_player_cell.x, rescue_y)
+			_player_cell = rescue_cell
+			_sync_phantom_visuals()
+			board_view.set_runner_state(true, _pit_cells, 0.0)
+			_refresh_state(false)
+			return
+		_player_cell.y = _board_size - 1
+		_sync_phantom_visuals()
+		board_view.set_runner_state(true, _pit_cells, 1.0)
+		_trigger_game_over([], "Упал с обрыва! Пройдено: %dм" % _runner_rows_traveled)
+		return
+
+	_sync_phantom_visuals()
+	board_view.set_runner_state(true, _pit_cells, 0.0)
+	_refresh_state(false)
+
+
+func _shift_cells_down(cells: Array[Vector2i]) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for c: Vector2i in cells:
+		var nc: Vector2i = Vector2i(c.x, c.y + 1)
+		if nc.y < _board_size:
+			out.append(nc)
+	return out
+
+
+func _find_nearest_safe_runner_cell(pref_x: int, target_y: int) -> Vector2i:
+	var blocked: Array[Vector2i] = _get_blocked_cells()
+	var best_cell: Vector2i = Vector2i(clampi(pref_x, 0, _board_size - 1), target_y)
+	var best_dist: int = 999
+	for x: int in range(_board_size):
+		var c: Vector2i = Vector2i(x, target_y)
+		if not blocked.has(c) and (_phantom == null or _phantom.cell != c):
+			var d: int = absi(x - pref_x)
+			if d < best_dist:
+				best_dist = d
+				best_cell = c
+	if best_dist == 999:
+		# Расчищаем точку спасения на крайний случай
+		_wall_cells.erase(best_cell)
+		_pit_cells.erase(best_cell)
+	return best_cell
+
+
+func _get_open_cells_in_row(y: int) -> Array[Vector2i]:
+	var blocked: Array[Vector2i] = _get_blocked_cells()
+	var open: Array[Vector2i] = []
+	for x: int in range(_board_size):
+		var c: Vector2i = Vector2i(x, y)
+		if c == _player_cell or blocked.has(c) or _find_coin_index(c) != -1:
+			continue
+		if _artifact != null and _artifact.cell == c:
+			continue
+		if _phantom != null and _phantom.cell == c:
+			continue
+		open.append(c)
+	return open
+
+
+func _spawn_runner_coin_in_row(y: int) -> void:
+	var open: Array[Vector2i] = _get_open_cells_in_row(y)
+	if open.is_empty():
+		return
+	var chosen: Vector2i = open[_rng.randi_range(0, open.size() - 1)]
+	var piece: ChessRules.PieceType = _pick_coin_piece()
+	_coins.append(CoinData.new(chosen, piece))
+
+
+func _spawn_runner_artifact_in_row(y: int) -> void:
+	var open: Array[Vector2i] = _get_open_cells_in_row(y)
+	if open.is_empty():
+		return
+	var pool: Array[ArtifactData.ArtifactType] = []
+	for t: ArtifactData.ArtifactType in ArtifactData.ALL_TYPES:
+		if t == ArtifactData.ArtifactType.SHIELD and _has_shield:
+			continue
+		pool.append(t)
+	if pool.is_empty():
+		pool.append(ArtifactData.ArtifactType.TELEPORT)
+	var chosen: Vector2i = open[_rng.randi_range(0, open.size() - 1)]
+	var chosen_type: ArtifactData.ArtifactType = pool[_rng.randi_range(0, pool.size() - 1)]
+	_artifact = ArtifactData.new(chosen, chosen_type, 12)
+
+
+func _spawn_runner_enemy_in_row(y: int) -> void:
+	var open: Array[Vector2i] = _get_open_cells_in_row(y)
+	if open.is_empty():
+		return
+	var chosen: Vector2i = open[_rng.randi_range(0, open.size() - 1)]
+	var types: Array[PhantomEnemy.EnemyType] = [
+		PhantomEnemy.EnemyType.ROOK,
+		PhantomEnemy.EnemyType.BISHOP,
+		PhantomEnemy.EnemyType.KNIGHT,
+	]
+	var chosen_type: PhantomEnemy.EnemyType = types[_rng.randi_range(0, types.size() - 1)]
+	var dur: float = RunnerDirector.get_warning_duration(_runner_rows_traveled)
+	_phantom = PhantomEnemy.new(chosen, chosen_type, dur)
+	_phantom.compute_attack_cells(_get_blocked_cells(), _board_size)
+	_sync_phantom_visuals()
+	board_view.spawn_sparks(chosen, PhantomEnemy.get_enemy_color(chosen_type), 14)
+	board_view.spawn_score_popup(chosen, "СТРАЖ!", PhantomEnemy.get_enemy_color(chosen_type))
+	_sfx.play_wave_tick(0)
 
 
 func _spawn_rolling_wave() -> void:
@@ -1685,7 +1999,7 @@ func _advance_rolling_wave() -> void:
 	if _wave_step_index >= _active_wave.step_count():
 		_clear_active_wave()
 		_hazard_phase = HazardPhase.COOLDOWN
-		_hazard_timer = HAZARD_COOLDOWN_DURATION
+		_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN if _is_runner else HAZARD_COOLDOWN_DURATION
 		_refresh_state(false)
 		_send_duel_snapshot()
 		return
@@ -1781,7 +2095,7 @@ func _resolve_hazard_strike() -> void:
 		return
 
 	_hazard_phase = HazardPhase.COOLDOWN
-	_hazard_timer = HAZARD_COOLDOWN_DURATION
+	_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN if _is_runner else HAZARD_COOLDOWN_DURATION
 	_refresh_state(false)
 	_send_duel_snapshot()
 
@@ -1935,7 +2249,7 @@ func _resolve_phantom_turn() -> void:
 	if _artifact != null:
 		blocked.append(_artifact.cell)
 
-	var next_cell: Vector2i = _phantom.pick_next_move_cell(_wall_cells, blocked, _player_cell, _board_size, _rng)
+	var next_cell: Vector2i = _phantom.pick_next_move_cell(_get_blocked_cells(), blocked, _player_cell, _board_size, _rng)
 	_phantom.cell = next_cell
 
 	if _phantom.enemy_type == PhantomEnemy.EnemyType.PAWN and _phantom.cell.y == 0:
@@ -1950,7 +2264,7 @@ func _resolve_phantom_turn() -> void:
 	else:
 		_reset_phantom_timer()
 
-	_phantom.compute_attack_cells(_wall_cells, _board_size)
+	_phantom.compute_attack_cells(_get_blocked_cells(), _board_size)
 	_sync_phantom_visuals()
 	_refresh_state(false)
 	_send_duel_snapshot()
@@ -1959,7 +2273,7 @@ func _resolve_phantom_turn() -> void:
 func _reset_phantom_timer() -> void:
 	if _phantom == null:
 		return
-	var next_dur: float = HazardDirector.get_warning_duration(_score, _is_blitz)
+	var next_dur: float = RunnerDirector.get_warning_duration(_runner_rows_traveled) if _is_runner else HazardDirector.get_warning_duration(_score, _is_blitz)
 	if _phantom.enemy_type == PhantomEnemy.EnemyType.PAWN:
 		next_dur = PhantomEnemy.PAWN_STEP_INTERVAL
 	elif _phantom.enemy_type == PhantomEnemy.EnemyType.QUEEN:
@@ -1971,8 +2285,9 @@ func _reset_phantom_timer() -> void:
 func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 	_app_state = AppState.GAME_OVER
 	_check_and_save_best_score()
+	var mode_tag: String = "Забег" if _is_runner else ("Блиц" if _is_blitz else "Классика")
 	if not _is_duel:
-		_settings.record_run(_score, _is_blitz, _max_combo, _board_size, _coins_collected)
+		_settings.record_run(_score, mode_tag, _max_combo, _board_size, _coins_collected)
 	_sfx.play_game_over()
 	_vibrate(110)
 	_sfx.set_music_ducked(true)
@@ -2000,18 +2315,26 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 		return
 
 	_refresh_state(false)
-	var mode_tag: String = "Блиц" if _is_blitz else "Классика"
 	game_over_reason_label.text = reason
 	game_over_score_label.text = "Счёт: %d | Рекорд: %d" % [_score, _settings.best_score]
 	var max_combo_text: String = "x%d" % _max_combo if _max_combo >= 2 else "x1"
-	game_over_stats_label.text = "%s | Монет: %d | Комбо: %s\nАрена: %dx%d | Ходов: %d" % [
-		mode_tag,
-		_coins_collected,
-		max_combo_text,
-		_board_size,
-		_board_size,
-		_moves_count,
-	]
+	if _is_runner:
+		game_over_stats_label.text = "Забег | Дистанция: %dм (%.2fx)\nМонет: %d | Комбо: %s | Ходов: %d" % [
+			_runner_rows_traveled,
+			RunnerDirector.get_speed_multiplier(_runner_rows_traveled),
+			_coins_collected,
+			max_combo_text,
+			_moves_count,
+		]
+	else:
+		game_over_stats_label.text = "%s | Монет: %d | Комбо: %s\nАрена: %dx%d | Ходов: %d" % [
+			mode_tag,
+			_coins_collected,
+			max_combo_text,
+			_board_size,
+			_board_size,
+			_moves_count,
+		]
 	new_record_label.visible = _is_new_record
 	play_again_button.text = "Играть снова" if _is_mobile else "[%s] Играть снова" % SettingsManager.get_key_label(_settings.key_restart)
 	_update_overlays()
@@ -2094,7 +2417,7 @@ func _refresh_state(animate_move: bool) -> void:
 	if _teleport_targeting:
 		_valid_moves = _get_teleport_target_cells()
 	else:
-		_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _wall_cells, _board_size)
+		_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _get_blocked_cells(), _board_size)
 	var board_locked: bool = (_app_state != AppState.PLAYING) or _is_modal_open()
 	var slow_visual: bool = (_slow_timer > 0.0) or (_teleport_slow_timer > 0.0)
 	board_view.set_artifact_and_buffs(_artifact, _has_shield, slow_visual, _teleport_targeting)
@@ -2113,7 +2436,9 @@ func _refresh_state(animate_move: bool) -> void:
 	_update_hud()
 	if _is_duel:
 		_update_duel_top_bar()
-	dungeon_backdrop.set_low_moves_danger(_app_state == AppState.PLAYING and not _is_modal_open() and _moves_left_for_coin <= 1)
+	var edge_danger: bool = _is_runner and (_player_cell.y == _board_size - 1)
+	var move_danger: bool = (not _is_runner) and (_moves_left_for_coin <= 1)
+	dungeon_backdrop.set_low_moves_danger(_app_state == AppState.PLAYING and not _is_modal_open() and (edge_danger or move_danger))
 
 
 func _update_duel_top_bar() -> void:
@@ -2168,17 +2493,27 @@ func _update_duel_top_bar() -> void:
 
 
 func _update_hud() -> void:
-	var next_goal: int = ArenaPatterns.get_next_threshold(_arena_stage)
-	var mode_prefix: String = "БЛИЦ" if _is_blitz else "INTEGRA"
-	if next_goal > 0:
-		title_label.text = "%s %dx%d →%d" % [mode_prefix, _board_size, _board_size, next_goal]
+	if _is_runner:
+		title_label.text = "ЗАБЕГ %dм | %.2fx" % [
+			_runner_rows_traveled,
+			RunnerDirector.get_speed_multiplier(_runner_rows_traveled),
+		]
 	else:
-		title_label.text = "%s %dx%d MAX" % [mode_prefix, _board_size, _board_size]
+		var next_goal: int = ArenaPatterns.get_next_threshold(_arena_stage)
+		var mode_prefix: String = "БЛИЦ" if _is_blitz else "INTEGRA"
+		if next_goal > 0:
+			title_label.text = "%s %dx%d →%d" % [mode_prefix, _board_size, _board_size, next_goal]
+		else:
+			title_label.text = "%s %dx%d MAX" % [mode_prefix, _board_size, _board_size]
 
 	score_label.text = "Очки: %d" % _score
 	best_label.text = "Рекорд: %d" % _settings.best_score
-	coin_moves_label.text = "Ходы:"
-	_update_coin_pips()
+	pip_row.visible = not _is_runner
+	if _is_runner:
+		coin_moves_label.text = "Скорость: %.2fx" % RunnerDirector.get_speed_multiplier(_runner_rows_traveled)
+	else:
+		coin_moves_label.text = "Ходы:"
+		_update_coin_pips()
 	danger_bar.value = _get_warning_progress()
 
 	if _queen_timer > 0.0:

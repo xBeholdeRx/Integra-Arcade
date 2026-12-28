@@ -51,6 +51,9 @@ var _player_cell: Vector2i = Vector2i(3, 3)
 var _player_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _valid_moves: Array[Vector2i] = []
 var _wall_cells: Array[Vector2i] = []
+var _pit_cells: Array[Vector2i] = []
+var _is_runner: bool = false
+var _runner_cliff_progress: float = 0.0
 var _coins: Array[CoinData] = []
 var _artifact: ArtifactData
 var _has_shield: bool = false
@@ -321,6 +324,13 @@ func set_artifact_and_buffs(artifact: ArtifactData, has_shield: bool, slow_activ
 
 func set_echo_preview(cells: Array[Vector2i]) -> void:
 	_echo_preview_cells = cells.duplicate()
+	queue_redraw()
+
+
+func set_runner_state(is_runner: bool, pit_cells: Array[Vector2i], cliff_progress: float) -> void:
+	_is_runner = is_runner
+	_pit_cells = pit_cells.duplicate()
+	_runner_cliff_progress = clampf(cliff_progress, 0.0, 1.0)
 	queue_redraw()
 
 
@@ -622,15 +632,45 @@ func _draw() -> void:
 	draw_rect(Rect2(bx - 4.0, by - 4.0, bs + 8.0, bs + 8.0), trim_col, false, 1.0)
 	draw_rect(Rect2(bx - 2.0, by - 2.0, bs + 4.0, bs + 4.0), COLOR_ALTAR_INNER, true)
 
-	# 2. Вариативные каменные плиты подземелья (3 светлых + 3 тёмных варианта, 0 штамповки!)
+	# 2. Вариативные каменные плиты подземелья (+ дыры в полу и обрывающийся тыл в режиме «Забег»)
 	for y: int in range(_board_size):
 		for x: int in range(_board_size):
-			var pos: Vector2 = grid_to_local_pos(Vector2i(x, y))
+			var cell: Vector2i = Vector2i(x, y)
+			var pos: Vector2 = grid_to_local_pos(cell)
+			if _pit_cells.has(cell):
+				# Бездна / провал в полу (перепрыгивает только Конь или Телепорт!)
+				draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), float(TILE_SIZE)), Color(0.025, 0.028, 0.042, 1.0), true)
+				draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), 5.0), Color(0.14, 0.16, 0.21, 1.0), true)
+				draw_rect(Rect2(pos.x + 1.0, pos.y + 5.0, float(TILE_SIZE - 2), 3.0), Color(0.07, 0.08, 0.11, 1.0), true)
+				draw_rect(Rect2(pos.x + 1.0, pos.y + 1.0, float(TILE_SIZE - 2), float(TILE_SIZE - 2)), Color(0.01, 0.01, 0.02, 0.9), false, 2.0)
+				draw_line(pos + Vector2(6.0, 14.0), pos + Vector2(14.0, 22.0), Color(0.08, 0.09, 0.13, 0.7), 1.5)
+				draw_line(pos + Vector2(24.0, 12.0), pos + Vector2(18.0, 24.0), Color(0.08, 0.09, 0.13, 0.7), 1.5)
+				continue
+
+			var draw_pos: Vector2 = pos
+			var is_crumbling_row: bool = _is_runner and (y == _board_size - 1)
+			if is_crumbling_row and _runner_cliff_progress > 0.50:
+				var j: float = (_runner_cliff_progress - 0.50) * 3.0
+				draw_pos.y += roundf(sin(_anim_time * 38.0 + float(x) * 1.7) * j)
+
 			var variant: int = (x * 7 + y * 13 + x * y) % 3
 			var is_light: bool = (x + y) % 2 == 0
 			var tex_list: Array[Texture2D] = _tex_tiles_light if is_light else _tex_tiles_dark
 			if not tex_list.is_empty():
-				draw_texture_rect(tex_list[variant % tex_list.size()], Rect2(pos.x, pos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
+				draw_texture_rect(tex_list[variant % tex_list.size()], Rect2(draw_pos.x, draw_pos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
+
+			if is_crumbling_row:
+				var cliff_a: float = 0.12 + 0.38 * _runner_cliff_progress
+				draw_rect(Rect2(draw_pos.x, draw_pos.y, float(TILE_SIZE), float(TILE_SIZE)), Color(0.84, 0.12, 0.18, cliff_a), true)
+				draw_rect(Rect2(draw_pos.x, draw_pos.y + float(TILE_SIZE - 4), float(TILE_SIZE), 4.0), Color(0.02, 0.02, 0.035, 0.92), true)
+				draw_line(draw_pos + Vector2(4.0, 22.0), draw_pos + Vector2(16.0, 28.0), Color(0.03, 0.03, 0.05, 0.85), 2.0)
+				draw_line(draw_pos + Vector2(26.0, 18.0), draw_pos + Vector2(18.0, 29.0), Color(0.03, 0.03, 0.05, 0.85), 2.0)
+
+	# 2б. Полоса прогресса обрыва под нижней гранью арены в «Забеге»
+	if _is_runner:
+		var cliff_bar_y: float = by + bs + 1.0
+		draw_rect(Rect2(bx, cliff_bar_y, bs, 3.0), Color(0.06, 0.06, 0.09, 0.95), true)
+		draw_rect(Rect2(bx, cliff_bar_y, roundf(bs * _runner_cliff_progress), 3.0), Color(0.92, 0.18, 0.24, 0.95), true)
 
 	# 3. Падающие тени от каменных колонн на пол
 	for wall_cell: Vector2i in _wall_cells:
@@ -772,7 +812,7 @@ func _draw() -> void:
 			draw_rect(Rect2(spos.x + 10.0, spos.y + 10.0, 12.0, 12.0), s_core, true)
 
 	# 8. Золотая тактическая рамка под курсором
-	if not _is_game_over and ChessRules.is_inside_board(_hovered_cell, _board_size) and not _wall_cells.has(_hovered_cell):
+	if not _is_game_over and ChessRules.is_inside_board(_hovered_cell, _board_size) and not _wall_cells.has(_hovered_cell) and not _pit_cells.has(_hovered_cell):
 		var hpos: Vector2 = grid_to_local_pos(_hovered_cell)
 		draw_rect(Rect2(hpos.x + 1.0, hpos.y + 1.0, 30.0, 30.0), COLOR_HOVER_BORDER, false, 2.0)
 

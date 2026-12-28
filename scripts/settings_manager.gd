@@ -73,13 +73,13 @@ func save_all() -> void:
 	config.save(SAVE_PATH)
 
 
-func record_run(score: int, is_blitz: bool, max_combo: int, board_size: int, coins: int) -> void:
+func record_run(score: int, mode_label: String, max_combo: int, board_size: int, coins: int) -> void:
 	if score <= 0:
 		return
 
 	leaderboard.append({
 		"score": score,
-		"mode": "Блиц" if is_blitz else "Классика",
+		"mode": mode_label,
 		"max_combo": maxi(max_combo, 1),
 		"board_size": board_size,
 		"coins": coins,
