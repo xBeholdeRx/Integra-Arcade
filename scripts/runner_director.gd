@@ -161,12 +161,44 @@ static func _can_step_directly(
 
 
 ## Упрощённая красная атака для «Забега»: 1 чёткая полоса (строка, столбец или короткая диагональ),
-## без перегруза экрана и всегда оставляющая безопасные клетки.
+## без перегруза экрана, всегда оставляющая безопасный отход и путь хотя бы к одной монете.
 static func generate_simple_warning(
 	rng: RandomNumberGenerator,
 	player_cell: Vector2i,
 	blocked_cells: Array[Vector2i],
-	board_size: int = RUNNER_BOARD_SIZE
+	board_size: int = RUNNER_BOARD_SIZE,
+	coins: Array[CoinData] = [],
+	moves_budget: int = 4
+) -> Array[Vector2i]:
+	var reachable_cells: Array[Vector2i] = _get_player_one_step_cells(player_cell, blocked_cells, board_size)
+	var coin_maps: Array[Dictionary] = []
+	var rem_limit: int = maxi(moves_budget - 1, 1)
+	for coin: CoinData in coins:
+		coin_maps.append(
+			ChessRules.build_coin_reach_map(coin.cell, coin.target_piece, blocked_cells, board_size, rem_limit)
+		)
+
+	var fallback_safe: Array[Vector2i] = []
+
+	for _attempt: int in range(16):
+		var candidate: Array[Vector2i] = _build_simple_warning_candidate(rng, player_cell, blocked_cells, board_size)
+		if candidate.is_empty():
+			continue
+		if not _has_safe_escape(reachable_cells, candidate):
+			continue
+		if _has_safe_route_to_coin(player_cell, reachable_cells, candidate, coins, coin_maps, blocked_cells, board_size, moves_budget):
+			return candidate
+		if fallback_safe.is_empty():
+			fallback_safe = candidate
+
+	return fallback_safe
+
+
+static func _build_simple_warning_candidate(
+	rng: RandomNumberGenerator,
+	player_cell: Vector2i,
+	blocked_cells: Array[Vector2i],
+	board_size: int
 ) -> Array[Vector2i]:
 	var kind: int = rng.randi_range(0, 2)
 	var cells: Array[Vector2i] = []
@@ -194,6 +226,55 @@ static func generate_simple_warning(
 				cells.append(c)
 
 	return cells
+
+
+static func _get_player_one_step_cells(
+	player_cell: Vector2i,
+	blocked_cells: Array[Vector2i],
+	board_size: int
+) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for piece: ChessRules.PieceType in ChessRules.ALL_PIECES:
+		for move_cell: Vector2i in ChessRules.get_valid_moves(player_cell, piece, blocked_cells, board_size):
+			if not cells.has(move_cell):
+				cells.append(move_cell)
+	return cells
+
+
+static func _has_safe_escape(reachable_cells: Array[Vector2i], warning_cells: Array[Vector2i]) -> bool:
+	for cell: Vector2i in reachable_cells:
+		if not warning_cells.has(cell):
+			return true
+	return false
+
+
+static func _has_safe_route_to_coin(
+	player_cell: Vector2i,
+	reachable_cells: Array[Vector2i],
+	warning_cells: Array[Vector2i],
+	coins: Array[CoinData],
+	coin_maps: Array[Dictionary],
+	blocked_cells: Array[Vector2i],
+	board_size: int,
+	moves_budget: int
+) -> bool:
+	if coins.is_empty():
+		return true
+
+	for safe_cell: Vector2i in reachable_cells:
+		if warning_cells.has(safe_cell):
+			continue
+		for i: int in range(coins.size()):
+			var coin: CoinData = coins[i]
+			if safe_cell == coin.cell:
+				var direct: Array[Vector2i] = ChessRules.get_valid_moves(player_cell, coin.target_piece, blocked_cells, board_size)
+				if direct.has(coin.cell):
+					return true
+			var reach_map: Dictionary = coin_maps[i]
+			if reach_map.has(safe_cell) and 1 + int(reach_map[safe_cell]) <= moves_budget:
+				return true
+
+	return false
 
 
 ## Упрощённая одиночная волна (строго по 1 клетке за шаг вдоль 1 строки или 1 столбца).

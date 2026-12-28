@@ -720,8 +720,7 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 				var wc: Vector2i = Vector2i(wx, ry)
 				if not _wall_cells.has(wc):
 					_wall_cells.append(wc)
-		_spawn_runner_coin_in_row(1)
-		_spawn_runner_coin_in_row(3)
+		_ensure_runner_coins(false, GUARANTEED_COIN_REACH_MOVES)
 		board_view.show_arena_banner("РЕЖИМ ЗАБЕГ!", "Беги вверх! Дорога ускоряется до 1.5x!")
 	else:
 		_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
@@ -1647,7 +1646,9 @@ func _try_collect_coin_at_player() -> bool:
 	board_view.spawn_score_popup(_player_cell, popup_text, coin_color)
 
 	_check_and_save_best_score()
-	if not _is_runner:
+	if _is_runner:
+		_ensure_runner_coins(true, GUARANTEED_COIN_REACH_MOVES)
+	else:
 		_spawn_coin()
 	return true
 
@@ -1765,7 +1766,15 @@ func _spawn_runner_hazard() -> void:
 	_clear_active_wave()
 	_echo_cells.clear()
 	board_view.set_echo_preview([])
-	_warning_cells = RunnerDirector.generate_simple_warning(_rng, _player_cell, blocked, _board_size)
+	var runner_budget: int = mini(GUARANTEED_COIN_REACH_MOVES, maxi(_moves_left_for_coin, 1))
+	_warning_cells = RunnerDirector.generate_simple_warning(
+		_rng,
+		_player_cell,
+		blocked,
+		_board_size,
+		_coins,
+		runner_budget
+	)
 	if _warning_cells.is_empty():
 		_hazard_phase = HazardPhase.COOLDOWN
 		_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN
@@ -1843,8 +1852,20 @@ func _advance_runner_row() -> void:
 	for p: Vector2i in (row_data["pits"] as Array[Vector2i]):
 		_pit_cells.append(p)
 
-	if _coins.size() < 2 or (_coins.size() < 4 and _rng.randf() < 0.72):
-		_spawn_runner_coin_in_row(0)
+	# Проверка падения с обрыва снизу (до спавна монет, чтобы BFS считался от живой позиции игрока!)
+	if _player_cell.y >= _board_size:
+		if _try_consume_shield("ЩИТ! +2р"):
+			var rescue_y: int = _board_size - 3
+			var rescue_cell: Vector2i = _find_nearest_safe_runner_cell(_player_cell.x, rescue_y)
+			_player_cell = rescue_cell
+		else:
+			_player_cell.y = _board_size - 1
+			_sync_phantom_visuals()
+			board_view.set_runner_state(true, _pit_cells, 1.0)
+			_trigger_game_over([], "Упал с обрыва! Пройдено: %dм" % _runner_rows_traveled)
+			return
+
+	_ensure_runner_coins(true, mini(GUARANTEED_COIN_REACH_MOVES, maxi(_moves_left_for_coin, 1)))
 
 	if _artifact == null and _runner_rows_traveled >= _runner_next_rune_row:
 		_spawn_runner_artifact_in_row(0)
@@ -1853,22 +1874,6 @@ func _advance_runner_row() -> void:
 	if _phantom == null and _runner_rows_traveled >= _runner_next_enemy_row:
 		_spawn_runner_enemy_in_row(0)
 		_runner_next_enemy_row = _runner_rows_traveled + 18
-
-	# Проверка падения с обрыва снизу!
-	if _player_cell.y >= _board_size:
-		if _try_consume_shield("ЩИТ! +2р"):
-			var rescue_y: int = _board_size - 3
-			var rescue_cell: Vector2i = _find_nearest_safe_runner_cell(_player_cell.x, rescue_y)
-			_player_cell = rescue_cell
-			_sync_phantom_visuals()
-			board_view.set_runner_state(true, _pit_cells, 0.0)
-			_refresh_state(false)
-			return
-		_player_cell.y = _board_size - 1
-		_sync_phantom_visuals()
-		board_view.set_runner_state(true, _pit_cells, 1.0)
-		_trigger_game_over([], "Упал с обрыва! Пройдено: %dм" % _runner_rows_traveled)
-		return
 
 	_sync_phantom_visuals()
 	board_view.set_runner_state(true, _pit_cells, 0.0)
@@ -1917,13 +1922,136 @@ func _get_open_cells_in_row(y: int) -> Array[Vector2i]:
 	return open
 
 
-func _spawn_runner_coin_in_row(y: int) -> void:
-	var open: Array[Vector2i] = _get_open_cells_in_row(y)
-	if open.is_empty():
-		return
-	var chosen: Vector2i = open[_rng.randi_range(0, open.size() - 1)]
-	var piece: ChessRules.PieceType = _pick_coin_piece()
-	_coins.append(CoinData.new(chosen, piece))
+func _has_reachable_coin(max_moves: int, blocked: Array[Vector2i]) -> bool:
+	if _coins.is_empty():
+		return false
+	var dist_from_player: Dictionary = ChessRules.build_distance_map(
+		{_player_cell: 0},
+		blocked,
+		_board_size,
+		maxi(max_moves - 1, 0)
+	)
+	for coin: CoinData in _coins:
+		if ChessRules.can_collect_within_moves(
+			dist_from_player,
+			coin.cell,
+			coin.target_piece,
+			blocked,
+			_board_size,
+			max_moves
+		):
+			return true
+	return false
+
+
+func _ensure_runner_coins(prefer_top: bool, target_budget: int) -> void:
+	while _coins.size() > TARGET_COIN_COUNT:
+		_coins.pop_back()
+
+	var reach_budget: int = clampi(target_budget, 1, MAX_MOVES_WITHOUT_COIN_RUNNER)
+	var blocked: Array[Vector2i] = _get_blocked_cells()
+
+	# Убираем монеты, которые после сдвига дороги стали полностью недостижимы даже за 7 ходов.
+	var dist_max: Dictionary = ChessRules.build_distance_map(
+		{_player_cell: 0},
+		blocked,
+		_board_size,
+		MAX_MOVES_WITHOUT_COIN_RUNNER - 1
+	)
+	var ci: int = _coins.size() - 1
+	while ci >= 0:
+		var coin: CoinData = _coins[ci]
+		if not ChessRules.can_collect_within_moves(
+			dist_max,
+			coin.cell,
+			coin.target_piece,
+			blocked,
+			_board_size,
+			MAX_MOVES_WITHOUT_COIN_RUNNER
+		):
+			_coins.remove_at(ci)
+		ci -= 1
+
+	# Если на экране всё ещё 2 монеты, но ни до одной нет маршрута за гарантированные 4 хода —
+	# убираем самую нижнюю, чтобы заменить её гарантированно достижимой.
+	if _coins.size() >= TARGET_COIN_COUNT and not _has_reachable_coin(GUARANTEED_COIN_REACH_MOVES, blocked):
+		var lowest_idx: int = 0
+		for i: int in range(1, _coins.size()):
+			if _coins[i].cell.y > _coins[lowest_idx].cell.y:
+				lowest_idx = i
+		_coins.remove_at(lowest_idx)
+
+	# Строго не более TARGET_COIN_COUNT (2) монет, с гарантией хотя бы одного пути сбора.
+	while _coins.size() < TARGET_COIN_COUNT:
+		var spawned: bool = _spawn_reachable_runner_coin(prefer_top, reach_budget, blocked)
+		if not spawned and reach_budget < GUARANTEED_COIN_REACH_MOVES:
+			spawned = _spawn_reachable_runner_coin(false, GUARANTEED_COIN_REACH_MOVES, blocked)
+		if not spawned and GUARANTEED_COIN_REACH_MOVES < MAX_MOVES_WITHOUT_COIN_RUNNER:
+			spawned = _spawn_reachable_runner_coin(false, MAX_MOVES_WITHOUT_COIN_RUNNER, blocked)
+		if not spawned:
+			break
+
+
+func _spawn_reachable_runner_coin(
+	prefer_top: bool,
+	max_moves: int,
+	blocked: Array[Vector2i]
+) -> bool:
+	if _coins.size() >= TARGET_COIN_COUNT:
+		return false
+
+	var dist_from_player: Dictionary = ChessRules.build_distance_map(
+		{_player_cell: 0},
+		blocked,
+		_board_size,
+		maxi(max_moves - 1, 0)
+	)
+
+	var piece_order: Array[ChessRules.PieceType] = [_pick_coin_piece()]
+	for p: ChessRules.PieceType in ChessRules.ALL_PIECES:
+		if not piece_order.has(p):
+			piece_order.append(p)
+
+	var row_tiers: Array = []
+	if prefer_top:
+		var t0: Array[int] = [0]
+		var t1: Array[int] = [1, 2]
+		var t2: Array[int] = []
+		for y: int in range(3, _board_size - 1):
+			t2.append(y)
+		var t3: Array[int] = [_board_size - 1]
+		row_tiers = [t0, t1, t2, t3]
+	else:
+		var t0: Array[int] = [1, 2, 3, 4]
+		var t1: Array[int] = [0]
+		for y: int in range(5, _board_size - 1):
+			t1.append(y)
+		var t2: Array[int] = [_board_size - 1]
+		row_tiers = [t0, t1, t2]
+
+	for tier_variant: Variant in row_tiers:
+		var rows: Array[int] = tier_variant as Array[int]
+		for piece: ChessRules.PieceType in piece_order:
+			var valid_cells: Array[Vector2i] = []
+			for y: int in rows:
+				if y < 0 or y >= _board_size:
+					continue
+				for c: Vector2i in _get_open_cells_in_row(y):
+					if ChessRules.can_collect_within_moves(
+						dist_from_player,
+						c,
+						piece,
+						blocked,
+						_board_size,
+						max_moves
+					):
+						valid_cells.append(c)
+			if not valid_cells.is_empty():
+				var chosen: Vector2i = valid_cells[_rng.randi_range(0, valid_cells.size() - 1)]
+				_coins.append(CoinData.new(chosen, piece))
+				return true
+
+	return false
 
 
 func _spawn_runner_artifact_in_row(y: int) -> void:
@@ -2346,12 +2474,22 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 
 
 func _spawn_coin() -> void:
+	if _coins.size() >= TARGET_COIN_COUNT:
+		return
+
 	var chosen_piece: ChessRules.PieceType = _pick_coin_piece()
-	var valid_cells: Array[Vector2i] = _get_spawnable_cells_for_piece(chosen_piece)
+	var valid_cells: Array[Vector2i] = _get_spawnable_cells_for_piece(chosen_piece, GUARANTEED_COIN_REACH_MOVES)
 
 	if valid_cells.is_empty():
 		for fallback_piece: ChessRules.PieceType in ChessRules.ALL_PIECES:
-			valid_cells = _get_spawnable_cells_for_piece(fallback_piece)
+			valid_cells = _get_spawnable_cells_for_piece(fallback_piece, GUARANTEED_COIN_REACH_MOVES)
+			if not valid_cells.is_empty():
+				chosen_piece = fallback_piece
+				break
+
+	if valid_cells.is_empty():
+		for fallback_piece: ChessRules.PieceType in ChessRules.ALL_PIECES:
+			valid_cells = _get_spawnable_cells_for_piece(fallback_piece, MAX_MOVES_WITHOUT_COIN)
 			if not valid_cells.is_empty():
 				chosen_piece = fallback_piece
 				break
@@ -2363,12 +2501,15 @@ func _spawn_coin() -> void:
 	_coins.append(CoinData.new(chosen_cell, chosen_piece))
 
 
-func _get_spawnable_cells_for_piece(piece: ChessRules.PieceType) -> Array[Vector2i]:
+func _get_spawnable_cells_for_piece(
+	piece: ChessRules.PieceType,
+	max_moves: int = GUARANTEED_COIN_REACH_MOVES
+) -> Array[Vector2i]:
 	var dist_from_player: Dictionary = ChessRules.build_distance_map(
 		{_player_cell: 0},
 		_wall_cells,
 		_board_size,
-		GUARANTEED_COIN_REACH_MOVES - 1
+		maxi(max_moves - 1, 0)
 	)
 	var cells: Array[Vector2i] = []
 	for y: int in range(_board_size):
@@ -2384,7 +2525,7 @@ func _get_spawnable_cells_for_piece(piece: ChessRules.PieceType) -> Array[Vector
 				piece,
 				_wall_cells,
 				_board_size,
-				GUARANTEED_COIN_REACH_MOVES
+				max_moves
 			):
 				continue
 			cells.append(cell)
