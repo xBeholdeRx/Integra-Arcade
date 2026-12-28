@@ -826,7 +826,7 @@ autowrap_mode = 3
 [node name="Rule4" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 8
-text = "4. На 250 / 750 / 1500 арена растёт! Лови артефакты (Щит, Часы, Корона Ферзя) или рискни в режиме БЛИЦ!"
+text = "4. На 250 / 750 / 1500 арена растёт! Лови руны (Щит, Часы, Ферзь, Телепорт) или рискни в БЛИЦ и ДУЭЛИ!"
 autowrap_mode = 3
 
 [node name="HowToBackButton" type="Button" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]

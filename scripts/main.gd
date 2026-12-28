@@ -21,8 +21,11 @@ const ARTIFACT_EVERY_COINS: int = 8
 const ARTIFACT_TTL_MOVES: int = 6
 const SLOW_DURATION_SECONDS: float = 10.0
 const SLOW_MAX_REDUCTION: float = 0.25
+const TELEPORT_SLOW_DURATION: float = 1.0
+const TELEPORT_SLOW_MAX_REDUCTION: float = 0.25
 const QUEEN_DURATION_SECONDS: float = 5.0
 const DUEL_SYNC_INTERVAL: float = 0.12
+const BASE_VIEWPORT_SIZE: Vector2 = Vector2(640.0, 360.0)
 
 enum AppState {
 	MAIN_MENU,
@@ -190,8 +193,11 @@ var _artifact: ArtifactData
 var _next_artifact_coin: int = FIRST_ARTIFACT_COIN
 var _has_shield: bool = false
 var _slow_timer: float = 0.0
+var _teleport_slow_timer: float = 0.0
+var _teleport_targeting: bool = false
 var _queen_timer: float = 0.0
 var _saved_piece_before_queen: ChessRules.PieceType = ChessRules.PieceType.ROOK
+var _stage_offset: Vector2 = Vector2.ZERO
 
 var _hazard_phase: HazardPhase = HazardPhase.WAITING_FIRST_MOVE
 var _hazard_timer: float = 0.0
@@ -230,7 +236,8 @@ func _ready() -> void:
 	else:
 		vibration_check.visible = false
 
-	_apply_singleplayer_layout()
+	get_viewport().size_changed.connect(_on_viewport_size_changed)
+	_on_viewport_size_changed()
 	_prepare_board_for_new_run(false)
 	_enter_main_menu()
 
@@ -335,8 +342,36 @@ func _is_modal_open() -> bool:
 	return _settings_open or _how_to_open or _records_open or _duel_lobby_open
 
 
+func _on_viewport_size_changed() -> void:
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		return
+	_stage_offset = Vector2(
+		floorf((vp.x - BASE_VIEWPORT_SIZE.x) * 0.5),
+		floorf((vp.y - BASE_VIEWPORT_SIZE.y) * 0.5)
+	)
+	for overlay: Control in [
+		main_menu_overlay,
+		pause_overlay,
+		game_over_overlay,
+		leaderboard_overlay,
+		how_to_overlay,
+		settings_overlay,
+		duel_lobby_overlay,
+		duel_result_overlay,
+	]:
+		overlay.position = Vector2.ZERO
+		overlay.size = vp
+
+	if _is_duel:
+		_apply_duel_layout()
+	else:
+		_apply_singleplayer_layout()
+
+
 func _apply_singleplayer_layout() -> void:
-	board_view.set_layout(Vector2(20.0, 20.0), 1.0, true)
+	board_view.set_layout(_stage_offset + Vector2(20.0, 20.0), 1.0, true)
+	hud.position = _stage_offset + Vector2(356.0, 20.0)
 	opponent_board_view.visible = false
 	hud.visible = true
 	duel_hud.visible = false
@@ -344,9 +379,10 @@ func _apply_singleplayer_layout() -> void:
 
 
 func _apply_duel_layout() -> void:
-	board_view.set_layout(Vector2(20.0, 20.0), 1.0, true)
+	board_view.set_layout(_stage_offset + Vector2(20.0, 20.0), 1.0, true)
 	opponent_board_view.visible = true
-	opponent_board_view.set_layout(Vector2(476.0, 18.0), 0.46, false)
+	opponent_board_view.set_layout(_stage_offset + Vector2(476.0, 18.0), 0.46, false)
+	duel_hud.position = _stage_offset
 	hud.visible = false
 	duel_hud.visible = true
 	duel_spectate_overlay.visible = false
@@ -356,13 +392,28 @@ func _process(delta: float) -> void:
 	if _app_state != AppState.PLAYING or _is_modal_open():
 		return
 
+	if _teleport_targeting:
+		# Время полностью остановлено, пока игрок выбирает точку телепортации!
+		if _is_duel:
+			_duel_sync_accum += delta
+			if _duel_sync_accum >= DUEL_SYNC_INTERVAL:
+				_duel_sync_accum = 0.0
+				_send_duel_snapshot()
+		return
+
 	var buff_hud_dirty: bool = false
 
 	if _slow_timer > 0.0:
 		_slow_timer = maxf(_slow_timer - delta, 0.0)
 		buff_hud_dirty = true
-		if _slow_timer <= 0.0:
-			board_view.set_artifact_and_buffs(_artifact, _has_shield, false)
+		if _slow_timer <= 0.0 and _teleport_slow_timer <= 0.0:
+			board_view.set_artifact_and_buffs(_artifact, _has_shield, false, false)
+
+	if _teleport_slow_timer > 0.0:
+		_teleport_slow_timer = maxf(_teleport_slow_timer - delta, 0.0)
+		buff_hud_dirty = true
+		if _teleport_slow_timer <= 0.0 and _slow_timer <= 0.0:
+			board_view.set_artifact_and_buffs(_artifact, _has_shield, false, false)
 
 	if _queen_timer > 0.0:
 		_queen_timer = maxf(_queen_timer - delta, 0.0)
@@ -425,10 +476,14 @@ func _process(delta: float) -> void:
 
 
 func _get_hazard_time_scale() -> float:
-	if _slow_timer <= 0.0:
-		return 1.0
-	var remaining_ratio: float = clampf(_slow_timer / SLOW_DURATION_SECONDS, 0.0, 1.0)
-	return 1.0 - SLOW_MAX_REDUCTION * remaining_ratio
+	var max_red: float = 0.0
+	if _slow_timer > 0.0:
+		var ratio: float = clampf(_slow_timer / SLOW_DURATION_SECONDS, 0.0, 1.0)
+		max_red = maxf(max_red, SLOW_MAX_REDUCTION * ratio)
+	if _teleport_slow_timer > 0.0:
+		var tp_ratio: float = clampf(_teleport_slow_timer / TELEPORT_SLOW_DURATION, 0.0, 1.0)
+		max_red = maxf(max_red, TELEPORT_SLOW_MAX_REDUCTION * tp_ratio)
+	return 1.0 - max_red
 
 
 func _input(event: InputEvent) -> void:
@@ -567,6 +622,8 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1) -> void:
 	_next_artifact_coin = FIRST_ARTIFACT_COIN
 	_has_shield = false
 	_slow_timer = 0.0
+	_teleport_slow_timer = 0.0
+	_teleport_targeting = false
 	_queen_timer = 0.0
 	_saved_piece_before_queen = ChessRules.PieceType.ROOK
 
@@ -871,7 +928,7 @@ func _send_duel_snapshot() -> void:
 		"py": _player_cell.y,
 		"pp": int(_current_piece),
 		"sh": _has_shield,
-		"sl": _slow_timer > 0.0,
+		"sl": (_slow_timer > 0.0) or (_teleport_slow_timer > 0.0),
 		"sc": _score,
 		"cb": maxi(_combo, 1),
 		"ml": _moves_left_for_coin,
@@ -1195,6 +1252,10 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	if not _valid_moves.has(target_cell):
 		return
 
+	if _teleport_targeting:
+		_execute_teleport(target_cell)
+		return
+
 	var is_queen_free_move: bool = _queen_timer > 0.0
 
 	_player_cell = target_cell
@@ -1216,6 +1277,12 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		_artifact.moves_left -= 1
 		if _artifact.moves_left <= 0:
 			_artifact = null
+
+	if _teleport_targeting:
+		# Подобрали руну телепортации — сразу останавливаем время и ждём выбора точки!
+		_refresh_state(true)
+		_send_duel_snapshot()
+		return
 
 	if _queen_timer > 0.0:
 		is_queen_free_move = true
@@ -1296,8 +1363,62 @@ func _try_collect_artifact_at_player() -> bool:
 			_queen_timer = QUEEN_DURATION_SECONDS
 			board_view.trigger_transform_bounce()
 			board_view.spawn_score_popup(_player_cell, "ФЕРЗЬ 5с!", col)
+		ArtifactData.ArtifactType.TELEPORT:
+			_teleport_targeting = true
+			board_view.spawn_score_popup(_player_cell, "ТЕЛЕПОРТ!", col)
+			board_view.show_arena_banner("ТЕЛЕПОРТ!", "Время на паузе — выбери клетку!")
 
 	return true
+
+
+func _execute_teleport(target_cell: Vector2i) -> void:
+	var old_cell: Vector2i = _player_cell
+	var tp_col: Color = ArtifactData.get_artifact_color(ArtifactData.ArtifactType.TELEPORT)
+
+	_teleport_targeting = false
+	_player_cell = target_cell
+	_teleport_slow_timer = TELEPORT_SLOW_DURATION
+
+	board_view.clear_banner()
+	board_view.spawn_sparks(old_cell, tp_col, 16)
+	board_view.spawn_sparks(target_cell, tp_col, 20)
+	board_view.trigger_transform_bounce()
+	board_view.spawn_score_popup(target_cell, "-25% 1с!", tp_col)
+	_sfx.play_powerup()
+	_vibrate(35)
+
+	var expanded: bool = false
+	if _try_collect_coin_at_player():
+		_moves_since_last_coin = 0
+		_moves_left_for_coin = MAX_MOVES_WITHOUT_COIN
+		expanded = _check_arena_expansion()
+		_maybe_spawn_artifact()
+
+	if expanded:
+		_refresh_state(false)
+		_send_duel_snapshot()
+		return
+
+	if _hazard_phase == HazardPhase.WAITING_FIRST_MOVE:
+		_spawn_next_hazard()
+		_send_duel_snapshot()
+		return
+
+	_refresh_state(false)
+	_send_duel_snapshot()
+
+
+func _get_teleport_target_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for y: int in range(_board_size):
+		for x: int in range(_board_size):
+			var c: Vector2i = Vector2i(x, y)
+			if c == _player_cell or _wall_cells.has(c):
+				continue
+			if _hazard_phase == HazardPhase.WAVE_ROLLING and _wave_burning_cells.has(c):
+				continue
+			cells.append(c)
+	return cells
 
 
 func _maybe_spawn_artifact() -> void:
@@ -1690,9 +1811,13 @@ func _get_warning_progress() -> float:
 
 
 func _refresh_state(animate_move: bool) -> void:
-	_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _wall_cells, _board_size)
+	if _teleport_targeting:
+		_valid_moves = _get_teleport_target_cells()
+	else:
+		_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _wall_cells, _board_size)
 	var board_locked: bool = (_app_state != AppState.PLAYING) or _is_modal_open()
-	board_view.set_artifact_and_buffs(_artifact, _has_shield, _slow_timer > 0.0)
+	var slow_visual: bool = (_slow_timer > 0.0) or (_teleport_slow_timer > 0.0)
+	board_view.set_artifact_and_buffs(_artifact, _has_shield, slow_visual, _teleport_targeting)
 	board_view.set_board_state(
 		_board_size,
 		_player_cell,
@@ -1723,11 +1848,13 @@ func _update_duel_top_bar() -> void:
 		duel_moves_label.add_theme_color_override("font_color", Color(0.96, 0.80, 0.28, 1.0))
 
 	var buff_parts: Array[String] = []
+	if _teleport_targeting:
+		buff_parts.append("ТЕЛЕПОРТ")
 	if _has_shield:
 		buff_parts.append("ЩИТ")
 	if _queen_timer > 0.0:
 		buff_parts.append("Ф:%.1fс" % _queen_timer)
-	if _slow_timer > 0.0:
+	if _slow_timer > 0.0 or _teleport_slow_timer > 0.0:
 		buff_parts.append("-%d%%" % roundi((1.0 - _get_hazard_time_scale()) * 100.0))
 	duel_buff_label.text = "Бафф: " + (" ".join(buff_parts) if not buff_parts.is_empty() else "—")
 
@@ -1814,11 +1941,14 @@ func _update_hud() -> void:
 
 func _update_buff_hint() -> void:
 	var tags: Array[String] = []
+	if _teleport_targeting:
+		tags.append("ТЕЛЕПОРТ: выбери клетку!")
 	if _has_shield:
 		tags.append("ЩИТ")
-	if _slow_timer > 0.0:
+	if _slow_timer > 0.0 or _teleport_slow_timer > 0.0:
 		var pct: int = roundi((1.0 - _get_hazard_time_scale()) * 100.0)
-		tags.append("-%d%%:%.0fс" % [pct, ceilf(_slow_timer)])
+		var rem: float = maxf(_slow_timer, _teleport_slow_timer)
+		tags.append("-%d%%:%.1fс" % [pct, rem])
 	if _queen_timer > 0.0:
 		tags.append("ФЕРЗЬ:%.1fс" % _queen_timer)
 
@@ -1850,6 +1980,8 @@ func _update_timer_label() -> void:
 		txt = "Стоп"
 	elif _app_state == AppState.PAUSED:
 		txt = "Пауза"
+	elif _teleport_targeting:
+		txt = "СТОП: точка!"
 	elif _hazard_phase == HazardPhase.WARNING:
 		txt = "Удар: %.1fс" % maxf(_hazard_timer, 0.0)
 	elif _hazard_phase == HazardPhase.WAVE_TELEGRAPH:

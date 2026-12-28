@@ -54,6 +54,7 @@ var _coins: Array[CoinData] = []
 var _artifact: ArtifactData
 var _has_shield: bool = false
 var _slow_active: bool = false
+var _teleport_targeting: bool = false
 var _warning_cells: Array[Vector2i] = []
 var _warning_progress: float = 0.0
 var _wave_path_cells: Array[Vector2i] = []
@@ -127,6 +128,7 @@ func _load_assets() -> void:
 	_tex_artifacts[ArtifactData.ArtifactType.SHIELD] = load("res://assets/sprites/artifact_shield.png") as Texture2D
 	_tex_artifacts[ArtifactData.ArtifactType.HOURGLASS] = load("res://assets/sprites/artifact_hourglass.png") as Texture2D
 	_tex_artifacts[ArtifactData.ArtifactType.QUEEN_CROWN] = load("res://assets/sprites/artifact_crown.png") as Texture2D
+	_tex_artifacts[ArtifactData.ArtifactType.TELEPORT] = load("res://assets/sprites/artifact_teleport.png") as Texture2D
 
 	if ResourceLoader.exists("res://assets/fonts/PressStart2P-Regular.ttf"):
 		_pixel_font = load("res://assets/fonts/PressStart2P-Regular.ttf") as Font
@@ -267,10 +269,11 @@ func set_warning_progress(progress: float) -> void:
 	queue_redraw()
 
 
-func set_artifact_and_buffs(artifact: ArtifactData, has_shield: bool, slow_active: bool) -> void:
+func set_artifact_and_buffs(artifact: ArtifactData, has_shield: bool, slow_active: bool, teleport_targeting: bool = false) -> void:
 	_artifact = artifact
 	_has_shield = has_shield
 	_slow_active = slow_active
+	_teleport_targeting = teleport_targeting
 	queue_redraw()
 
 
@@ -485,7 +488,7 @@ func _draw() -> void:
 	draw_rect(Rect2(bx - 5.0, by - 4.0, bs + 14.0, bs + 14.0), COLOR_ALTAR_SHADOW, true)
 	draw_rect(Rect2(bx - 7.0, by - 7.0, bs + 14.0, bs + 14.0), COLOR_ALTAR_OUTER, true)
 	draw_rect(Rect2(bx - 6.0, by - 6.0, bs + 12.0, bs + 12.0), COLOR_ALTAR_BEVEL, false, 2.0)
-	var trim_col: Color = Color(0.26, 0.88, 0.84, 1.0) if _slow_active else COLOR_ALTAR_GOLD
+	var trim_col: Color = Color(0.78, 0.42, 1.0, 1.0) if _teleport_targeting else (Color(0.26, 0.88, 0.84, 1.0) if _slow_active else COLOR_ALTAR_GOLD)
 	draw_rect(Rect2(bx - 4.0, by - 4.0, bs + 8.0, bs + 8.0), trim_col, false, 1.0)
 	draw_rect(Rect2(bx - 2.0, by - 2.0, bs + 4.0, bs + 4.0), COLOR_ALTAR_INNER, true)
 
@@ -562,13 +565,22 @@ func _draw() -> void:
 	# 6. Тактические маркеры доступных ходов (пиксельные уголки в духе Into the Breach)
 	if not _is_game_over:
 		var pulse_px: float = 0.0 if sin(_anim_time * 5.0) < 0.0 else 1.0
+		if _teleport_targeting:
+			# Лёгкая фиолетовая вуаль остановленного времени
+			draw_rect(Rect2(bx, by, bs, bs), Color(0.32, 0.12, 0.56, 0.14), true)
 		for move_cell: Vector2i in _valid_moves:
 			var mpos: Vector2 = grid_to_local_pos(move_cell)
 			var has_matching_coin: bool = _has_matching_coin_at(move_cell)
 			var has_artifact: bool = (_artifact != null and _artifact.cell == move_cell)
 			var is_danger: bool = _warning_cells.has(move_cell) or _wave_next_cells.has(move_cell) or _wave_burning_cells.has(move_cell)
 
-			if has_matching_coin or has_artifact:
+			if _teleport_targeting:
+				var tp_fill: Color = Color(0.76, 0.36, 1.0, 0.22) if has_matching_coin else Color(0.68, 0.32, 0.96, 0.11)
+				var tp_brk: Color = COLOR_COIN_TARGET_BRACKET if has_matching_coin else (COLOR_MOVE_DANGER if is_danger else Color(0.84, 0.52, 1.0, 0.86))
+				if not is_danger:
+					draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), tp_fill, true)
+				_draw_corner_brackets(mpos, 3.0 + (pulse_px if has_matching_coin else 0.0), 5.0, tp_brk)
+			elif has_matching_coin or has_artifact:
 				if not is_danger:
 					draw_rect(Rect2(mpos.x + 2.0, mpos.y + 2.0, 28.0, 28.0), COLOR_COIN_TARGET_FILL, true)
 				var target_col: Color = ArtifactData.get_artifact_color(_artifact.artifact_type) if has_artifact else COLOR_COIN_TARGET_BRACKET
