@@ -102,6 +102,9 @@ enum HazardPhase {
 @onready var duel_menu_button: Button = $DuelResultOverlay/Center/Panel/Margin/VBox/BtnRow/DuelMenuButton
 
 @onready var duel_lobby_overlay: Control = $DuelLobbyOverlay
+@onready var duel_mode_classic_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeClassicBtn
+@onready var duel_mode_blitz_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeBlitzBtn
+@onready var duel_mode_runner_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeRunnerBtn
 @onready var create_room_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow/CreateRoomBtn
 @onready var room_code_display: Label = $DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow/RoomCodeDisplay
 @onready var found_host_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/FoundHostBtn
@@ -167,8 +170,11 @@ var _rebinding_action: String = ""
 var _is_blitz: bool = false
 var _is_runner: bool = false
 var _is_duel: bool = false
+var _selected_duel_mode: String = DuelClient.MODE_CLASSIC
+var _active_duel_mode: String = DuelClient.MODE_CLASSIC
 var _duel_room_code: String = ""
 var _discovered_host_ip: String = ""
+var _discovered_host_mode: String = DuelClient.MODE_CLASSIC
 var _duel_sync_accum: float = 0.0
 var _opponent_score: int = 0
 var _opponent_combo: int = 1
@@ -323,6 +329,9 @@ func _connect_signals() -> void:
 	leaderboard_back_button.pressed.connect(_close_records)
 	how_to_back_button.pressed.connect(_close_how_to)
 
+	duel_mode_classic_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_CLASSIC))
+	duel_mode_blitz_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_BLITZ))
+	duel_mode_runner_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_RUNNER))
 	create_room_btn.pressed.connect(_on_create_room_pressed)
 	found_host_btn.pressed.connect(_on_found_host_pressed)
 	join_room_btn.pressed.connect(_on_join_room_pressed)
@@ -513,6 +522,8 @@ func _process(delta: float) -> void:
 		board_view.set_runner_state(true, _pit_cells, cliff_prog)
 		if _hazard_phase == HazardPhase.COOLDOWN:
 			danger_bar.value = cliff_prog
+			if _is_duel:
+				duel_danger_bar.value = cliff_prog
 		if _runner_scroll_accum >= row_interval:
 			_runner_scroll_accum -= row_interval
 			_advance_runner_row()
@@ -618,6 +629,7 @@ func _enter_main_menu() -> void:
 	_is_runner = false
 	_pit_cells.clear()
 	board_view.set_runner_state(false, [], 0.0)
+	opponent_board_view.set_runner_state(false, [], 0.0)
 	_duel_opponent_connected = false
 	_app_state = AppState.MAIN_MENU
 	_settings_open = false
@@ -721,25 +733,44 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 				if not _wall_cells.has(wc):
 					_wall_cells.append(wc)
 		_ensure_runner_coins(false, GUARANTEED_COIN_REACH_MOVES)
-		board_view.show_arena_banner("РЕЖИМ ЗАБЕГ!", "Беги вверх! Дорога ускоряется до 1.5x!")
+		if _is_duel:
+			board_view.show_arena_banner("ДУЭЛЬ: ЗАБЕГ!", "Беги вверх и набери больше соперника!")
+		else:
+			board_view.show_arena_banner("РЕЖИМ ЗАБЕГ!", "Беги вверх! Дорога ускоряется до 1.5x!")
 	else:
 		_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
 		for _i: int in range(TARGET_COIN_COUNT):
 			_spawn_coin()
 		if _is_duel:
-			board_view.show_arena_banner("ДУЭЛЬ НА ОЧКИ!", "Набери больше соперника!")
+			var mode_title: String = DuelClient.get_mode_title(_active_duel_mode).to_upper()
+			board_view.show_arena_banner("ДУЭЛЬ: %s!" % mode_title, "Набери больше соперника!")
 		elif _is_blitz:
 			board_view.show_arena_banner("РЕЖИМ БЛИЦ!", "Макс. скорость атак!")
 
 
 # ==================== ЛОКАЛЬНАЯ ДУЭЛЬ ПО WI-FI / ТОЧКЕ ДОСТУПА ====================
 
+func _select_duel_mode(mode: String) -> void:
+	_sfx.play_ui_click()
+	_selected_duel_mode = DuelClient.sanitize_mode(mode)
+	_sync_duel_mode_buttons()
+	_duel.set_host_mode(_selected_duel_mode)
+
+
+func _sync_duel_mode_buttons() -> void:
+	duel_mode_classic_btn.set_pressed_no_signal(_selected_duel_mode == DuelClient.MODE_CLASSIC)
+	duel_mode_blitz_btn.set_pressed_no_signal(_selected_duel_mode == DuelClient.MODE_BLITZ)
+	duel_mode_runner_btn.set_pressed_no_signal(_selected_duel_mode == DuelClient.MODE_RUNNER)
+
+
 func _open_duel_lobby() -> void:
 	_sfx.play_ui_click()
 	_duel.disconnect_from_server()
 	_duel_lobby_open = true
 	_discovered_host_ip = ""
+	_discovered_host_mode = DuelClient.MODE_CLASSIC
 	found_host_btn.visible = false
+	_sync_duel_mode_buttons()
 	room_code_display.text = "IP: %s" % DuelClient.get_primary_local_ip()
 	join_code_edit.text = _settings.duel_last_ip
 
@@ -750,7 +781,7 @@ func _open_duel_lobby() -> void:
 	else:
 		create_room_btn.disabled = false
 		join_room_btn.disabled = false
-		duel_lobby_status.text = "Оба устройства в одном Wi-Fi (или точке доступа). Ищу открытые игры..."
+		duel_lobby_status.text = "Выбери режим и создай игру, либо подключись к другу по Wi-Fi."
 		_duel.start_lan_discovery()
 
 	_update_overlays()
@@ -768,8 +799,8 @@ func _on_create_room_pressed() -> void:
 	_sfx.play_ui_click()
 	found_host_btn.visible = false
 	room_code_display.text = "IP: ..."
-	duel_lobby_status.text = "Открываю локальную комнату..."
-	_duel.host_lan_game()
+	duel_lobby_status.text = "Открываю комнату (%s)..." % DuelClient.get_mode_title(_selected_duel_mode)
+	_duel.host_lan_game(_selected_duel_mode)
 
 
 func _on_found_host_pressed() -> void:
@@ -794,21 +825,26 @@ func _on_join_room_pressed() -> void:
 func _on_duel_host_started(local_ip: String, _port: int) -> void:
 	_sfx.play_powerup()
 	room_code_display.text = "IP: %s" % local_ip
-	duel_lobby_status.text = "Ждём друга! У него игра появится сама или пусть введёт IP: %s" % local_ip
+	duel_lobby_status.text = "Ждём друга (%s)! IP: %s (режим можно сменить выше)" % [
+		DuelClient.get_mode_title(_selected_duel_mode),
+		local_ip,
+	]
 
 
-func _on_lan_host_found(host_ip: String, _port: int) -> void:
+func _on_lan_host_found(host_ip: String, _port: int, mode: String) -> void:
 	if not _duel_lobby_open:
 		return
-	var is_new: bool = (_discovered_host_ip != host_ip)
+	var is_new: bool = (_discovered_host_ip != host_ip) or (_discovered_host_mode != mode)
 	_discovered_host_ip = host_ip
-	found_host_btn.text = "Найдена игра: %s — ВОЙТИ!" % host_ip
+	_discovered_host_mode = mode
+	var mode_title: String = DuelClient.get_mode_title(mode)
+	found_host_btn.text = "Найдена игра [%s]: %s — ВОЙТИ!" % [mode_title, host_ip]
 	found_host_btn.visible = true
 	if join_code_edit.text.strip_edges().is_empty():
 		join_code_edit.text = host_ip
 	if is_new:
 		_sfx.play_powerup()
-		duel_lobby_status.text = "Найдена комната в Wi-Fi (%s)! Нажми зелёную кнопку выше." % host_ip
+		duel_lobby_status.text = "Найдена комната [%s] в Wi-Fi (%s)! Нажми зелёную кнопку выше." % [mode_title, host_ip]
 
 
 func _on_duel_error(message: String) -> void:
@@ -817,9 +853,10 @@ func _on_duel_error(message: String) -> void:
 		_duel.start_lan_discovery()
 
 
-func _on_duel_started(match_seed: int, _is_host: bool, code: String) -> void:
+func _on_duel_started(match_seed: int, _is_host: bool, code: String, mode: String) -> void:
 	_sfx.play_expand()
 	_is_duel = true
+	_active_duel_mode = DuelClient.sanitize_mode(mode)
 	_duel_room_code = code
 	_duel_lobby_open = false
 	_duel_opponent_connected = true
@@ -833,15 +870,19 @@ func _on_duel_started(match_seed: int, _is_host: bool, code: String) -> void:
 	_opponent_death_reason = ""
 	_app_state = AppState.PLAYING
 
+	var start_blitz: bool = (_active_duel_mode == DuelClient.MODE_BLITZ)
+	var start_runner: bool = (_active_duel_mode == DuelClient.MODE_RUNNER)
+
 	_apply_duel_layout()
 	_sfx.set_music_ducked(false)
-	_prepare_board_for_new_run(false, match_seed)
+	_prepare_board_for_new_run(start_blitz, match_seed, start_runner)
 
 	# Сбрасываем визуал доски соперника в синхронный старт
 	opponent_board_view.clear_strike()
 	opponent_board_view.clear_wave_visuals()
 	opponent_board_view.set_echo_preview([])
 	opponent_board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
+	opponent_board_view.set_runner_state(start_runner, _pit_cells, 0.0)
 	opponent_board_view.clear_popups()
 	opponent_board_view.clear_banner()
 	opponent_board_view.set_artifact_and_buffs(null, false, false)
@@ -948,7 +989,11 @@ func _show_duel_result(outcome: int, reason: String) -> void:
 		duel_result_title.add_theme_color_override("font_color", Color(0.42, 0.88, 1.0, 1.0))
 
 	duel_result_reason.text = reason
-	duel_result_score.text = "Ты: %d очк.  |  Соперник: %d очк." % [_score, _opponent_score]
+	duel_result_score.text = "%s | Ты: %d очк. | Соперник: %d очк." % [
+		DuelClient.get_mode_title(_active_duel_mode),
+		_score,
+		_opponent_score,
+	]
 	duel_rematch_button.disabled = not _duel_opponent_connected
 	duel_rematch_status.text = "" if _duel_opponent_connected else "Соперник отключился."
 	_update_overlays()
@@ -1015,6 +1060,10 @@ func _send_duel_snapshot() -> void:
 			_pack_cells(_phantom.attack_cells),
 		]
 
+	var cliff_prog: float = 0.0
+	if _is_runner:
+		cliff_prog = clampf(_runner_scroll_accum / maxf(RunnerDirector.get_row_interval(_runner_rows_traveled), 0.05), 0.0, 1.0)
+
 	var snapshot: Dictionary = {
 		"bs": _board_size,
 		"px": _player_cell.x,
@@ -1026,6 +1075,9 @@ func _send_duel_snapshot() -> void:
 		"cb": maxi(_combo, 1),
 		"ml": _moves_left_for_coin,
 		"ws": _pack_cells(_wall_cells),
+		"pt": _pack_cells(_pit_cells),
+		"rn": _is_runner,
+		"cp": cliff_prog,
 		"cs": coins_packed,
 		"ar": art_packed,
 		"wn": _pack_cells(_warning_cells),
@@ -1050,6 +1102,10 @@ func _on_opponent_state_received(data: Dictionary) -> void:
 	_opponent_combo = int(data.get("cb", 1))
 
 	var opp_walls: Array[Vector2i] = _unpack_cells(data.get("ws", []))
+	var opp_pits: Array[Vector2i] = _unpack_cells(data.get("pt", []))
+	var opp_runner: bool = bool(data.get("rn", false))
+	var opp_cliff: float = float(data.get("cp", 0.0))
+	opponent_board_view.set_runner_state(opp_runner, opp_pits, opp_cliff)
 	var opp_coins: Array[CoinData] = []
 	var raw_coins: Variant = data.get("cs", [])
 	if raw_coins is Array:
@@ -1436,6 +1492,7 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 			_hazard_phase = HazardPhase.COOLDOWN
 			_hazard_timer = 1.1
 		_refresh_state(true)
+		_send_duel_snapshot()
 		return
 
 	if expanded:
@@ -1534,6 +1591,7 @@ func _execute_teleport(target_cell: Vector2i) -> void:
 			_hazard_phase = HazardPhase.COOLDOWN
 			_hazard_timer = 1.1
 		_refresh_state(false)
+		_send_duel_snapshot()
 		return
 
 	if expanded:
@@ -1761,6 +1819,7 @@ func _spawn_runner_hazard() -> void:
 				_active_wave.direction
 			)
 			_refresh_state(true)
+			_send_duel_snapshot()
 			return
 
 	_clear_active_wave()
@@ -1783,6 +1842,7 @@ func _spawn_runner_hazard() -> void:
 	_hazard_phase = HazardPhase.WARNING
 	_hazard_timer = _current_warning_duration
 	_refresh_state(true)
+	_send_duel_snapshot()
 
 
 # ==================== РЕЖИМ «ЗАБЕГ» (БЕСКОНЕЧНАЯ ДОРОГА) ====================
@@ -1878,6 +1938,7 @@ func _advance_runner_row() -> void:
 	_sync_phantom_visuals()
 	board_view.set_runner_state(true, _pit_cells, 0.0)
 	_refresh_state(false)
+	_send_duel_snapshot()
 
 
 func _shift_cells_down(cells: Array[Vector2i]) -> Array[Vector2i]:
@@ -2589,9 +2650,14 @@ func _refresh_state(animate_move: bool) -> void:
 
 func _update_duel_top_bar() -> void:
 	var combo_s: String = "x%d" % maxi(_combo, 1)
-	duel_room_label.text = "ДУЭЛЬ WI-FI"
+	if _active_duel_mode == DuelClient.MODE_RUNNER:
+		duel_room_label.text = "ЗАБЕГ %dм" % _runner_rows_traveled
+	elif _active_duel_mode == DuelClient.MODE_BLITZ:
+		duel_room_label.text = "ДУЭЛЬ • БЛИЦ"
+	else:
+		duel_room_label.text = "ДУЭЛЬ WI-FI"
 	duel_self_label.text = "ТЫ: %d (%s)" % [_score, combo_s]
-	duel_moves_label.text = "Ходы: %d/%d" % [_moves_left_for_coin, MAX_MOVES_WITHOUT_COIN]
+	duel_moves_label.text = "Ходы: %d/%d" % [_moves_left_for_coin, _get_max_moves_without_coin()]
 	if _moves_left_for_coin <= 1:
 		duel_moves_label.add_theme_color_override("font_color", Color(1.0, 0.30, 0.30, 1.0))
 	elif _moves_left_for_coin == 2:

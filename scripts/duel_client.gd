@@ -6,8 +6,8 @@ extends Node
 ## второй подключается автоматически через UDP-поиск или по IP-адресу хоста.
 
 signal host_started(local_ip: String, port: int)
-signal lan_host_found(host_ip: String, port: int)
-signal duel_started(match_seed: int, is_host: bool, label: String)
+signal lan_host_found(host_ip: String, port: int, mode: String)
+signal duel_started(match_seed: int, is_host: bool, label: String, mode: String)
 signal opponent_state_received(state: Dictionary)
 signal opponent_died(opp_score: int, reason: String)
 signal opponent_rematch_ready()
@@ -20,6 +20,10 @@ const DISCOVERY_MAGIC: String = "INTEGRA_LAN_DUEL_V1"
 const CONNECT_TIMEOUT_SEC: float = 10.0
 const BEACON_INTERVAL_SEC: float = 0.75
 
+const MODE_CLASSIC: String = "classic"
+const MODE_BLITZ: String = "blitz"
+const MODE_RUNNER: String = "runner"
+
 enum NetRole {
 	NONE,
 	HOST,
@@ -27,6 +31,7 @@ enum NetRole {
 }
 
 var _role: NetRole = NetRole.NONE
+var _host_mode: String = MODE_CLASSIC
 var _tcp_server: TCPServer
 var _pending_tcp: StreamPeerTCP
 var _peer: WebSocketPeer
@@ -70,10 +75,11 @@ func _process(delta: float) -> void:
 
 # ==================== ХОСТ (СЕРВЕР ВНУТРИ ИГРЫ) ====================
 
-func host_lan_game(port: int = DEFAULT_PORT) -> void:
+func host_lan_game(mode: String = MODE_CLASSIC, port: int = DEFAULT_PORT) -> void:
 	disconnect_from_server()
 	stop_lan_discovery()
 
+	_host_mode = sanitize_mode(mode)
 	_tcp_server = TCPServer.new()
 	var err: Error = _tcp_server.listen(port, "*")
 	if err != OK:
@@ -92,6 +98,27 @@ func host_lan_game(port: int = DEFAULT_PORT) -> void:
 	_setup_beacon(port)
 	var best_ip: String = get_primary_local_ip()
 	host_started.emit(best_ip, port)
+
+
+func set_host_mode(mode: String) -> void:
+	_host_mode = sanitize_mode(mode)
+	if _role == NetRole.HOST and _beacon_udp != null and not _peer_connected:
+		_send_beacon_now(DEFAULT_PORT)
+
+
+static func sanitize_mode(mode: String) -> String:
+	if mode == MODE_BLITZ or mode == MODE_RUNNER:
+		return mode
+	return MODE_CLASSIC
+
+
+static func get_mode_title(mode: String) -> String:
+	match mode:
+		MODE_BLITZ:
+			return "Блиц"
+		MODE_RUNNER:
+			return "Забег"
+	return "Классика"
 
 
 func _setup_beacon(port: int) -> void:
@@ -113,7 +140,7 @@ func _stop_beacon() -> void:
 func _send_beacon_now(port: int) -> void:
 	if _beacon_udp == null:
 		return
-	var payload: PackedByteArray = ("%s:%d" % [DISCOVERY_MAGIC, port]).to_utf8_buffer()
+	var payload: PackedByteArray = ("%s:%d:%s" % [DISCOVERY_MAGIC, port, _host_mode]).to_utf8_buffer()
 	for target: String in _broadcast_targets:
 		_beacon_udp.set_dest_address(target, DISCOVERY_PORT)
 		_beacon_udp.put_packet(payload)
@@ -177,10 +204,11 @@ func _start_match_as_host() -> void:
 	_send_raw({
 		"type": "start",
 		"seed": match_seed,
+		"mode": _host_mode,
 		"role": "guest",
 		"label": label,
 	})
-	duel_started.emit(match_seed, true, label)
+	duel_started.emit(match_seed, true, label, _host_mode)
 
 
 func _handle_host_message(text: String) -> void:
@@ -271,7 +299,8 @@ func _handle_guest_message(text: String) -> void:
 			_match_active = true
 			var seed_val: int = int(msg.get("seed", 1))
 			var label: String = String(msg.get("label", "LAN"))
-			duel_started.emit(seed_val, false, label)
+			var mode_val: String = sanitize_mode(String(msg.get("mode", MODE_CLASSIC)))
+			duel_started.emit(seed_val, false, label, mode_val)
 		"state":
 			var data: Variant = msg.get("data", {})
 			if data is Dictionary:
@@ -310,10 +339,13 @@ func _poll_lan_discovery() -> void:
 		var sender_ip: String = _scan_udp.get_packet_ip()
 		var msg: String = pkt.get_string_from_utf8().strip_edges()
 		if msg.begins_with(DISCOVERY_MAGIC + ":"):
-			var port_str: String = msg.substr(DISCOVERY_MAGIC.length() + 1)
+			var rest: String = msg.substr(DISCOVERY_MAGIC.length() + 1)
+			var parts: PackedStringArray = rest.split(":")
+			var port_str: String = parts[0] if parts.size() >= 1 else ""
+			var mode_str: String = sanitize_mode(parts[1]) if parts.size() >= 2 else MODE_CLASSIC
 			var port: int = int(port_str) if port_str.is_valid_int() else DEFAULT_PORT
 			if not sender_ip.is_empty():
-				lan_host_found.emit(sender_ip, port)
+				lan_host_found.emit(sender_ip, port, mode_str)
 
 
 # ==================== ОТПРАВКА СОБЫТИЙ ДУЭЛИ ====================
