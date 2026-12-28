@@ -21,20 +21,163 @@ script = ExtResource("2_board")
 
 [node name="OpponentBoardView" type="Node2D" parent="."]
 visible = false
-position = Vector2(342, 60)
-scale = Vector2(0.88, 0.88)
+position = Vector2(476, 18)
+scale = Vector2(0.46, 0.46)
 script = ExtResource("2_board")
 
-[node name="DuelTopBar" type="Control" parent="."]
+[node name="DuelHUD" type="Control" parent="."]
 visible = false
 layout_mode = 3
 anchors_preset = 0
-offset_left = 14.0
-offset_top = 6.0
-offset_right = 626.0
-offset_bottom = 52.0
+offset_right = 640.0
+offset_bottom = 360.0
+mouse_filter = 2
 
-[node name="Panel" type="PanelContainer" parent="DuelTopBar"]
+[node name="DuelInfoPanel" type="PanelContainer" parent="DuelHUD"]
+layout_mode = 0
+offset_left = 354.0
+offset_top = 14.0
+offset_right = 468.0
+offset_bottom = 168.0
+
+[node name="Margin" type="MarginContainer" parent="DuelHUD/DuelInfoPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 6
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 6
+theme_override_constants/margin_bottom = 6
+
+[node name="VBox" type="VBoxContainer" parent="DuelHUD/DuelInfoPanel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="DuelRoomLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
+theme_override_font_sizes/font_size = 7
+text = "ДУЭЛЬ WI-FI"
+horizontal_alignment = 1
+
+[node name="DuelSelfLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 7
+text = "ТЫ: 0 (x1)"
+
+[node name="DuelMovesLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.8, 0.28, 1)
+theme_override_font_sizes/font_size = 7
+text = "Ходы: 5/5"
+
+[node name="DuelBuffLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.42, 0.9, 0.96, 1)
+theme_override_font_sizes/font_size = 6
+text = "Бафф: —"
+
+[node name="DuelOppLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 7
+text = "ВРАГ: 0"
+
+[node name="DuelOppStatusLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.35, 0.92, 0.55, 1)
+theme_override_font_sizes/font_size = 7
+text = "ЖИВ"
+
+[node name="DuelLeaveBtn" type="Button" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_vertical = 10
+focus_mode = 0
+theme_override_font_sizes/font_size = 7
+text = "Выйти"
+
+[node name="DuelFormsPanel" type="PanelContainer" parent="DuelHUD"]
+layout_mode = 0
+offset_left = 354.0
+offset_top = 174.0
+offset_right = 626.0
+offset_bottom = 346.0
+
+[node name="Margin" type="MarginContainer" parent="DuelHUD/DuelFormsPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 6
+
+[node name="VBox" type="VBoxContainer" parent="DuelHUD/DuelFormsPanel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="FormHeaderRow" type="HBoxContainer" parent="DuelHUD/DuelFormsPanel/Margin/VBox"]
+layout_mode = 2
+
+[node name="DuelFormLabel" type="Label" parent="DuelHUD/DuelFormsPanel/Margin/VBox/FormHeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 7
+text = "Форма: Ладья"
+
+[node name="DuelTimerLabel" type="Label" parent="DuelHUD/DuelFormsPanel/Margin/VBox/FormHeaderRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 7
+text = "Старт: 1 ход"
+horizontal_alignment = 2
+
+[node name="DuelDangerBar" type="ProgressBar" parent="DuelHUD/DuelFormsPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 6)
+layout_mode = 2
+max_value = 1.0
+show_percentage = false
+
+[node name="DuelRookBtn" type="Button" parent="DuelHUD/DuelFormsPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 37)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 8
+text = "Ладья (+) прямые"
+icon = ExtResource("4_rook")
+alignment = 0
+
+[node name="DuelBishopBtn" type="Button" parent="DuelHUD/DuelFormsPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 37)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 8
+text = "Слон (×) диаг."
+icon = ExtResource("5_bishop")
+alignment = 0
+
+[node name="DuelKnightBtn" type="Button" parent="DuelHUD/DuelFormsPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 37)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 8
+text = "Конь (Г) прыжок"
+icon = ExtResource("6_knight")
+alignment = 0
+
+[node name="DuelSpectateOverlay" type="Control" parent="DuelHUD"]
+visible = false
+layout_mode = 0
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 340.0
+offset_bottom = 340.0
+
+[node name="Backdrop" type="ColorRect" parent="DuelHUD/DuelSpectateOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.035, 0.028, 0.055, 0.72)
+
+[node name="Center" type="CenterContainer" parent="DuelHUD/DuelSpectateOverlay"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -42,88 +185,43 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Margin" type="MarginContainer" parent="DuelTopBar/Panel"]
+[node name="Panel" type="PanelContainer" parent="DuelHUD/DuelSpectateOverlay/Center"]
+custom_minimum_size = Vector2(276, 0)
 layout_mode = 2
-theme_override_constants/margin_left = 8
-theme_override_constants/margin_top = 4
-theme_override_constants/margin_right = 8
-theme_override_constants/margin_bottom = 4
 
-[node name="HBox" type="HBoxContainer" parent="DuelTopBar/Panel/Margin"]
+[node name="Margin" type="MarginContainer" parent="DuelHUD/DuelSpectateOverlay/Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 14
+
+[node name="VBox" type="VBoxContainer" parent="DuelHUD/DuelSpectateOverlay/Center/Panel/Margin"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="LeftBox" type="VBoxContainer" parent="DuelTopBar/Panel/Margin/HBox"]
+[node name="SpectateTitle" type="Label" parent="DuelHUD/DuelSpectateOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 3
-
-[node name="DuelSelfLabel" type="Label" parent="DuelTopBar/Panel/Margin/HBox/LeftBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 7
-text = "ТЫ: 0 (x1) Х:5"
-
-[node name="MiniForms" type="HBoxContainer" parent="DuelTopBar/Panel/Margin/HBox/LeftBox"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="DuelRookBtn" type="Button" parent="DuelTopBar/Panel/Margin/HBox/LeftBox/MiniForms"]
-custom_minimum_size = Vector2(44, 22)
-layout_mode = 2
-focus_mode = 0
-theme_override_font_sizes/font_size = 7
-text = "[1]+"
-
-[node name="DuelBishopBtn" type="Button" parent="DuelTopBar/Panel/Margin/HBox/LeftBox/MiniForms"]
-custom_minimum_size = Vector2(44, 22)
-layout_mode = 2
-focus_mode = 0
-theme_override_font_sizes/font_size = 7
-text = "[2]×"
-
-[node name="DuelKnightBtn" type="Button" parent="DuelTopBar/Panel/Margin/HBox/LeftBox/MiniForms"]
-custom_minimum_size = Vector2(44, 22)
-layout_mode = 2
-focus_mode = 0
-theme_override_font_sizes/font_size = 7
-text = "[3]Г"
-
-[node name="CenterBox" type="VBoxContainer" parent="DuelTopBar/Panel/Margin/HBox"]
-layout_mode = 2
-theme_override_constants/separation = 2
-alignment = 1
-
-[node name="DuelRoomLabel" type="Label" parent="DuelTopBar/Panel/Margin/HBox/CenterBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
-theme_override_font_sizes/font_size = 7
-text = "ДУЭЛЬ #0000"
+theme_override_colors/font_color = Color(1, 0.45, 0.35, 1)
+theme_override_font_sizes/font_size = 12
+text = "ТЫ ВЫБЫЛ!"
 horizontal_alignment = 1
 
-[node name="DuelLeaveBtn" type="Button" parent="DuelTopBar/Panel/Margin/HBox/CenterBox"]
+[node name="SpectateScoreLabel" type="Label" parent="DuelHUD/DuelSpectateOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-focus_mode = 0
-theme_override_font_sizes/font_size = 7
-text = "Выйти"
+theme_override_colors/font_color = Color(1, 0.84, 0.28, 1)
+theme_override_font_sizes/font_size = 9
+text = "Твой счёт: 0"
+horizontal_alignment = 1
 
-[node name="RightBox" type="VBoxContainer" parent="DuelTopBar/Panel/Margin/HBox"]
+[node name="SpectateHintLabel" type="Label" parent="DuelHUD/DuelSpectateOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 4
-alignment = 1
-
-[node name="DuelOppLabel" type="Label" parent="DuelTopBar/Panel/Margin/HBox/RightBox"]
-layout_mode = 2
+theme_override_colors/font_color = Color(0.84, 0.82, 0.94, 1)
 theme_override_font_sizes/font_size = 7
-text = "СОПЕРНИК: 0 (x1)"
-horizontal_alignment = 2
-
-[node name="DuelOppStatusLabel" type="Label" parent="DuelTopBar/Panel/Margin/HBox/RightBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.35, 0.92, 0.55, 1)
-theme_override_font_sizes/font_size = 7
-text = "ЖИВ"
-horizontal_alignment = 2
+text = "Ждём финала соперника...
+Наблюдай за ним справа сверху!"
+horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="HUD" type="Control" parent="."]
 layout_mode = 3
