@@ -96,6 +96,7 @@ func record_run(score: int, is_blitz: bool, max_combo: int, board_size: int, coi
 
 func apply_display_settings() -> void:
 	if is_mobile_device():
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 		return
 	var target_mode: DisplayServer.WindowMode = (
 		DisplayServer.WINDOW_MODE_FULLSCREEN
