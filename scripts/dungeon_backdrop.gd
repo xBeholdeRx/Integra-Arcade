@@ -57,7 +57,7 @@ func _draw() -> void:
 	if _plank_tex != null:
 		for y: int in range(0, vh + 32, 32):
 			for x: int in range(0, vw + 32, 32):
-				draw_texture(_plank_tex, Vector2(float(x), float(y)))
+				draw_texture_rect(_plank_tex, Rect2(float(x), float(y), 32.0, 32.0), false)
 	else:
 		draw_rect(Rect2(0.0, 0.0, _view_size.x, _view_size.y), Color(0.24, 0.155, 0.115), true)
 

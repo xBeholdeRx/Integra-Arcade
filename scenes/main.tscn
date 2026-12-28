@@ -141,6 +141,7 @@ theme_override_font_sizes/font_size = 8
 text = "Ладья (+) прямые"
 icon = ExtResource("4_rook")
 alignment = 0
+expand_icon = true
 
 [node name="DuelBishopBtn" type="Button" parent="DuelHUD/DuelFormsPanel/Margin/VBox"]
 custom_minimum_size = Vector2(0, 37)
@@ -150,6 +151,7 @@ theme_override_font_sizes/font_size = 8
 text = "Слон (×) диаг."
 icon = ExtResource("5_bishop")
 alignment = 0
+expand_icon = true
 
 [node name="DuelKnightBtn" type="Button" parent="DuelHUD/DuelFormsPanel/Margin/VBox"]
 custom_minimum_size = Vector2(0, 37)
@@ -159,6 +161,7 @@ theme_override_font_sizes/font_size = 8
 text = "Конь (Г) прыжок"
 icon = ExtResource("6_knight")
 alignment = 0
+expand_icon = true
 
 [node name="DuelSpectateOverlay" type="Control" parent="DuelHUD"]
 visible = false
@@ -353,6 +356,7 @@ theme_override_font_sizes/font_size = 8
 text = "[1] Ладья (+) прямые"
 icon = ExtResource("4_rook")
 alignment = 0
+expand_icon = true
 
 [node name="BishopButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
 custom_minimum_size = Vector2(0, 34)
@@ -362,6 +366,7 @@ theme_override_font_sizes/font_size = 8
 text = "[2] Слон (×) диаг."
 icon = ExtResource("5_bishop")
 alignment = 0
+expand_icon = true
 
 [node name="KnightButton" type="Button" parent="HUD/Panel/Margin/VBox/FormButtons"]
 custom_minimum_size = Vector2(0, 34)
@@ -371,6 +376,7 @@ theme_override_font_sizes/font_size = 8
 text = "[3] Конь (Г) прыжок"
 icon = ExtResource("6_knight")
 alignment = 0
+expand_icon = true
 
 [node name="ActionRow" type="HBoxContainer" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
@@ -524,12 +530,14 @@ custom_minimum_size = Vector2(32, 32)
 layout_mode = 2
 size_flags_vertical = 8
 texture = ExtResource("4_rook")
+expand_mode = 1
 stretch_mode = 5
 
 [node name="CrestIcon" type="TextureRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow"]
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 texture = ExtResource("8_crest")
+expand_mode = 1
 stretch_mode = 5
 
 [node name="RightStatue" type="TextureRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow"]
@@ -537,6 +545,7 @@ custom_minimum_size = Vector2(32, 32)
 layout_mode = 2
 size_flags_vertical = 8
 texture = ExtResource("6_knight")
+expand_mode = 1
 stretch_mode = 5
 
 [node name="MenuTitle" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
@@ -745,6 +754,7 @@ theme_override_constants/separation = 6
 custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
 texture = ExtResource("4_rook")
+expand_mode = 1
 stretch_mode = 5
 
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/RookBox"]
@@ -762,6 +772,7 @@ theme_override_constants/separation = 6
 custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
 texture = ExtResource("5_bishop")
+expand_mode = 1
 stretch_mode = 5
 
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/BishopBox"]
@@ -779,6 +790,7 @@ theme_override_constants/separation = 6
 custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
 texture = ExtResource("6_knight")
+expand_mode = 1
 stretch_mode = 5
 
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/KnightBox"]
@@ -796,6 +808,7 @@ theme_override_constants/separation = 6
 custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
 texture = ExtResource("7_wall")
+expand_mode = 1
 stretch_mode = 5
 
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/WallBox"]

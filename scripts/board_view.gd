@@ -533,7 +533,7 @@ func _draw() -> void:
 			var is_light: bool = (x + y) % 2 == 0
 			var tex_list: Array[Texture2D] = _tex_tiles_light if is_light else _tex_tiles_dark
 			if not tex_list.is_empty():
-				draw_texture(tex_list[variant % tex_list.size()], pos)
+				draw_texture_rect(tex_list[variant % tex_list.size()], Rect2(pos.x, pos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
 
 	# 3. Падающие тени от каменных колонн на пол
 	for wall_cell: Vector2i in _wall_cells:
@@ -545,7 +545,7 @@ func _draw() -> void:
 		var wpos: Vector2 = grid_to_local_pos(wall_cell)
 		if not _tex_walls.is_empty():
 			var w_var: int = (wall_cell.x * 5 + wall_cell.y * 11) % _tex_walls.size()
-			draw_texture(_tex_walls[w_var], wpos)
+			draw_texture_rect(_tex_walls[w_var], Rect2(wpos.x, wpos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
 
 	# 5. Красные рунные ловушки (пиксельный сигил + зарядка + пульсация перед ударом)
 	var inner_max: float = float(TILE_SIZE - 6)
@@ -569,7 +569,7 @@ func _draw() -> void:
 		)
 		if _tex_hazard_rune != null:
 			var sigil_tint: Color = Color(1.0, 0.85 + 0.15 * _warning_progress, 0.85, (0.55 + 0.45 * _warning_progress) * urgent_pulse)
-			draw_texture(_tex_hazard_rune, wpos, sigil_tint)
+			draw_texture_rect(_tex_hazard_rune, Rect2(wpos.x, wpos.y, float(TILE_SIZE), float(TILE_SIZE)), false, sigil_tint)
 
 	# 5а. Предпросмотр Эхо-удара (вторая волна со сдвигом на 1 клетку — янтарные уголки + "II")
 	if not _echo_preview_cells.is_empty():
@@ -699,7 +699,7 @@ func _draw() -> void:
 
 		var coin_tex: Texture2D = _tex_coins.get(coin.target_piece) as Texture2D
 		if coin_tex != null:
-			draw_texture(coin_tex, cpos + Vector2(0.0, bob))
+			draw_texture_rect(coin_tex, Rect2(cpos.x, cpos.y + bob, float(TILE_SIZE), float(TILE_SIZE)), false)
 
 		# Пиксельный блик, пробегающий по медальону раз в ~2.4 сек
 		var glint_t: float = fposmod(_anim_time + phase_offset * 0.4, 2.4)
@@ -719,7 +719,7 @@ func _draw() -> void:
 		draw_rect(Rect2(apos.x + 3.0, apos.y + 3.0 + abob, 26.0, 26.0), Color(acol.r, acol.g, acol.b, aglow), true)
 		var atex: Texture2D = _tex_artifacts.get(_artifact.artifact_type) as Texture2D
 		if atex != null:
-			draw_texture(atex, apos + Vector2(0.0, abob))
+			draw_texture_rect(atex, Rect2(apos.x, apos.y + abob, float(TILE_SIZE), float(TILE_SIZE)), false)
 		var badge_font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
 		draw_rect(Rect2(apos.x + 21.0, apos.y + 21.0, 10.0, 10.0), Color(0.06, 0.05, 0.10, 0.9), true)
 		draw_string(badge_font, apos + Vector2(23.0, 29.0), "%d" % _artifact.moves_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, acol)
@@ -733,7 +733,7 @@ func _draw() -> void:
 		draw_rect(Rect2(ph_pos.x + 3.0, ph_pos.y + 3.0, 26.0, 26.0), Color(ph_col.r, ph_col.g, ph_col.b, aura_a), true)
 		var ph_tex: Texture2D = _tex_enemies.get(_phantom_type) as Texture2D
 		if ph_tex != null:
-			draw_texture(ph_tex, ph_pos + Vector2(0.0, ph_bob - 1.0))
+			draw_texture_rect(ph_tex, Rect2(ph_pos.x, ph_pos.y + ph_bob - 1.0, float(TILE_SIZE), float(TILE_SIZE)), false)
 		# Полоска зарядки атаки прямо под призраком
 		draw_rect(Rect2(ph_pos.x + 4.0, ph_pos.y + 27.0, 24.0, 3.0), Color(0.08, 0.04, 0.10, 0.9), true)
 		draw_rect(Rect2(ph_pos.x + 4.0, ph_pos.y + 27.0, roundf(24.0 * _phantom_progress), 3.0), ph_col, true)
@@ -746,7 +746,7 @@ func _draw() -> void:
 			var g_pos: Vector2 = ghost["pos"] as Vector2
 			var g_col: Color = ghost["color"] as Color
 			var tint: Color = Color(g_col.r, g_col.g, g_col.b, g_ratio * 0.42)
-			draw_texture(g_tex, Vector2(roundf(g_pos.x - 16.0), roundf(g_pos.y - 16.0)), tint)
+			draw_texture_rect(g_tex, Rect2(roundf(g_pos.x - 16.0), roundf(g_pos.y - 16.0), float(TILE_SIZE), float(TILE_SIZE)), false, tint)
 
 	# 11. Контактная тень + Аура баффов + Фигура игрока (с лёгким «дыханием» и отскоком)
 	var idle_bob: float = 0.0 if _is_game_over else (0.0 if sin(_anim_time * 3.5) < 0.4 else -1.0)
