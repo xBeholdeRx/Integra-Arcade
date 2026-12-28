@@ -54,36 +54,36 @@ theme_override_constants/separation = 5
 [node name="DuelRoomLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "ДУЭЛЬ WI-FI"
 horizontal_alignment = 1
 
 [node name="DuelSelfLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "ТЫ: 0 (x1)"
 
 [node name="DuelMovesLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.96, 0.8, 0.28, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Ходы: 5/5"
 
 [node name="DuelBuffLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.42, 0.9, 0.96, 1)
-theme_override_font_sizes/font_size = 6
+theme_override_font_sizes/font_size = 9
 text = "Бафф: —"
 
 [node name="DuelOppLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "ВРАГ: 0"
 
 [node name="DuelOppStatusLabel" type="Label" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.35, 0.92, 0.55, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "ЖИВ"
 
 [node name="DuelLeaveBtn" type="Button" parent="DuelHUD/DuelInfoPanel/Margin/VBox"]
@@ -91,7 +91,7 @@ custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 size_flags_vertical = 10
 focus_mode = 0
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Выйти"
 
 [node name="DuelFormsPanel" type="PanelContainer" parent="DuelHUD"]
@@ -118,12 +118,12 @@ layout_mode = 2
 [node name="DuelFormLabel" type="Label" parent="DuelHUD/DuelFormsPanel/Margin/VBox/FormHeaderRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Форма: Ладья"
 
 [node name="DuelTimerLabel" type="Label" parent="DuelHUD/DuelFormsPanel/Margin/VBox/FormHeaderRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Старт: 1 ход"
 horizontal_alignment = 2
 
@@ -137,7 +137,7 @@ show_percentage = false
 custom_minimum_size = Vector2(0, 37)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Ладья (+) прямые"
 icon = ExtResource("4_rook")
 alignment = 0
@@ -147,7 +147,7 @@ expand_icon = true
 custom_minimum_size = Vector2(0, 37)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Слон (×) диаг."
 icon = ExtResource("5_bishop")
 alignment = 0
@@ -157,7 +157,7 @@ expand_icon = true
 custom_minimum_size = Vector2(0, 37)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Конь (Г) прыжок"
 icon = ExtResource("6_knight")
 alignment = 0
@@ -206,21 +206,21 @@ theme_override_constants/separation = 8
 [node name="SpectateTitle" type="Label" parent="DuelHUD/DuelSpectateOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.45, 0.35, 1)
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 18
 text = "ТЫ ВЫБЫЛ!"
 horizontal_alignment = 1
 
 [node name="SpectateScoreLabel" type="Label" parent="DuelHUD/DuelSpectateOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.84, 0.28, 1)
-theme_override_font_sizes/font_size = 9
+theme_override_font_sizes/font_size = 13
 text = "Твой счёт: 0"
 horizontal_alignment = 1
 
 [node name="SpectateHintLabel" type="Label" parent="DuelHUD/DuelSpectateOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.84, 0.82, 0.94, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Ждём финала соперника...
 Наблюдай за ним справа сверху!"
 horizontal_alignment = 1
@@ -256,7 +256,7 @@ theme_override_constants/separation = 7
 [node name="TitleLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.96, 0.8, 0.3, 1)
-theme_override_font_sizes/font_size = 9
+theme_override_font_sizes/font_size = 13
 text = "INTEGRA 7x7 →250"
 horizontal_alignment = 1
 
@@ -266,13 +266,13 @@ layout_mode = 2
 [node name="ScoreLabel" type="Label" parent="HUD/Panel/Margin/VBox/ScoreRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Очки: 0"
 
 [node name="BestLabel" type="Label" parent="HUD/Panel/Margin/VBox/ScoreRow"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.82, 0.45, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Рекорд: 0"
 horizontal_alignment = 2
 
@@ -282,7 +282,7 @@ theme_override_constants/separation = 6
 
 [node name="CoinMovesLabel" type="Label" parent="HUD/Panel/Margin/VBox/InfoRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Ходы:"
 
 [node name="PipRow" type="HBoxContainer" parent="HUD/Panel/Margin/VBox/InfoRow"]
@@ -318,7 +318,7 @@ color = Color(0.96, 0.8, 0.28, 1)
 
 [node name="TimerLabel" type="Label" parent="HUD/Panel/Margin/VBox/InfoRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Старт: 1 ход"
 horizontal_alignment = 2
 
@@ -334,13 +334,13 @@ layout_mode = 2
 [node name="FormLabel" type="Label" parent="HUD/Panel/Margin/VBox/FormRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Форма: Ладья"
 
 [node name="ComboLabel" type="Label" parent="HUD/Panel/Margin/VBox/FormRow"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.68, 0.65, 0.78, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Комбо: x1"
 horizontal_alignment = 2
 
@@ -352,7 +352,7 @@ theme_override_constants/separation = 5
 custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "[1] Ладья (+) прямые"
 icon = ExtResource("4_rook")
 alignment = 0
@@ -362,7 +362,7 @@ expand_icon = true
 custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "[2] Слон (×) диаг."
 icon = ExtResource("5_bishop")
 alignment = 0
@@ -372,7 +372,7 @@ expand_icon = true
 custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "[3] Конь (Г) прыжок"
 icon = ExtResource("6_knight")
 alignment = 0
@@ -386,19 +386,19 @@ theme_override_constants/separation = 6
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "[R] Заново"
 
 [node name="PauseButton" type="Button" parent="HUD/Panel/Margin/VBox/ActionRow"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "[Esc] Пауза"
 
 [node name="HintLabel" type="Label" parent="HUD/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.68, 0.65, 0.78, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Комбо 1-3х: x2=+15 x3=+20 x4+=+30"
 horizontal_alignment = 1
 
@@ -443,21 +443,21 @@ horizontal_alignment = 1
 [node name="GameOverReasonLabel" type="Label" parent="GameOverOverlay/Center/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.85, 0.65, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Попал под красный удар!"
 horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="GameOverScoreLabel" type="Label" parent="GameOverOverlay/Center/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Счёт: 0 | Рекорд: 0"
 horizontal_alignment = 1
 
 [node name="GameOverStatsLabel" type="Label" parent="GameOverOverlay/Center/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.76, 0.74, 0.86, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Монет: 0 | Макс.комбо: x1
 Арена: 7x7 | Ходов: 0"
 horizontal_alignment = 1
@@ -466,20 +466,20 @@ horizontal_alignment = 1
 visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.84, 0.25, 1)
-theme_override_font_sizes/font_size = 9
+theme_override_font_sizes/font_size = 13
 text = "НОВЫЙ РЕКОРД!"
 horizontal_alignment = 1
 
 [node name="PlayAgainButton" type="Button" parent="GameOverOverlay/Center/VBox"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "[R] Играть снова"
 
 [node name="GameOverMenuButton" type="Button" parent="GameOverOverlay/Center/VBox"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Главное меню"
 
 [node name="MainMenuOverlay" type="Control" parent="."]
@@ -551,21 +551,21 @@ stretch_mode = 5
 [node name="MenuTitle" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 30
 text = "INTEGRA"
 horizontal_alignment = 1
 
 [node name="MenuSubtitle" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.76, 0.73, 0.86, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Мрачные шахматы на выживание"
 horizontal_alignment = 1
 
 [node name="MenuBestLabel" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.82, 0.45, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Лучший рекорд: 0"
 horizontal_alignment = 1
 
@@ -577,7 +577,7 @@ theme_override_constants/separation = 8
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Классика"
 
 [node name="MenuBlitzButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow"]
@@ -585,7 +585,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
 theme_override_colors/font_color = Color(1, 0.52, 0.35, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Блиц"
 
 [node name="MenuDuelButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow"]
@@ -593,7 +593,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
 theme_override_colors/font_color = Color(0.42, 0.86, 1, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Дуэль (Wi-Fi)"
 
 [node name="InfoButtonsRow" type="HBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
@@ -604,14 +604,14 @@ theme_override_constants/separation = 10
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Рекорды (ТОП-5)"
 
 [node name="MenuHowToButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Как играть"
 
 [node name="SysButtonsRow" type="HBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
@@ -622,20 +622,20 @@ theme_override_constants/separation = 10
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Настройки"
 
 [node name="MenuQuitButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Выход"
 
 [node name="MenuControlsLabel" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.65, 0.62, 0.76, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Фигуры: 1/2/3 | Рестарт: R | Пауза: Esc"
 horizontal_alignment = 1
 
@@ -681,7 +681,7 @@ theme_override_constants/separation = 12
 [node name="LeaderboardTitle" type="Label" parent="LeaderboardOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 18
 text = "ТОП-5 РЕКОРДОВ"
 horizontal_alignment = 1
 
@@ -692,7 +692,7 @@ theme_override_constants/separation = 8
 [node name="LeaderboardBackButton" type="Button" parent="LeaderboardOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Назад (Esc)"
 
 [node name="HowToPlayOverlay" type="Control" parent="."]
@@ -737,7 +737,7 @@ theme_override_constants/separation = 10
 [node name="HowToTitle" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 18
 text = "КАК ИГРАТЬ"
 horizontal_alignment = 1
 
@@ -760,7 +760,7 @@ stretch_mode = 5
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/RookBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.24, 0.72, 1, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Ладья (+)
 прямые"
 
@@ -778,7 +778,7 @@ stretch_mode = 5
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/BishopBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.28, 0.9, 0.5, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Слон (×)
 диагонали"
 
@@ -796,7 +796,7 @@ stretch_mode = 5
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/KnightBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.84, 0.42, 1, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Конь (Г)
 через стены"
 
@@ -814,38 +814,38 @@ stretch_mode = 5
 [node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/WallBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.75, 0.72, 0.85, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Стена
 преграда"
 
 [node name="Rule1" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "1. Монету забирает ТОЛЬКО её фигура (по цвету и значку)."
 autowrap_mode = 3
 
 [node name="Rule2" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "2. На сбор монеты даётся 5 ходов. Бери за 1-3 хода ради комбо: x2=+15, x3=+20, x4+=+30 (на 4-м ходе сброс)."
 autowrap_mode = 3
 
 [node name="Rule3" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "3. Атаки (2.2с→1.5с): удары + Эхо (100+), Призраки — сруби их! (150+, Пешка→Ферзь 0.8с!), волны (250+)."
 autowrap_mode = 3
 
 [node name="Rule4" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "4. На 250 / 750 / 1500 арена растёт! Лови руны (Щит, Часы, Ферзь, Телепорт) или рискни в БЛИЦ и ДУЭЛИ!"
 autowrap_mode = 3
 
 [node name="HowToBackButton" type="Button" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Понятно (Esc)"
 
 [node name="PauseOverlay" type="Control" parent="."]
@@ -897,25 +897,25 @@ horizontal_alignment = 1
 [node name="PauseResumeButton" type="Button" parent="PauseOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Продолжить (Esc)"
 
 [node name="PauseRestartButton" type="Button" parent="PauseOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Начать заново"
 
 [node name="PauseSettingsButton" type="Button" parent="PauseOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Настройки"
 
 [node name="PauseMenuButton" type="Button" parent="PauseOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Главное меню"
 
 [node name="SettingsOverlay" type="Control" parent="."]
@@ -960,7 +960,7 @@ theme_override_constants/separation = 10
 [node name="SettingsTitle" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 18
 text = "НАСТРОЙКИ"
 horizontal_alignment = 1
 
@@ -976,12 +976,12 @@ theme_override_constants/separation = 7
 [node name="LeftHeader" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.82, 0.45, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "ОБЩИЕ И ЗВУК"
 
 [node name="VolumeLabel" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Звук SFX: 80%"
 
 [node name="VolumeSlider" type="HSlider" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
@@ -993,7 +993,7 @@ value = 80.0
 
 [node name="MusicLabel" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Музыка: 55%"
 
 [node name="MusicSlider" type="HSlider" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
@@ -1006,27 +1006,27 @@ value = 55.0
 [node name="MuteCheck" type="CheckBox" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Без звука"
 
 [node name="ShakeCheck" type="CheckBox" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 button_pressed = true
 text = "Тряска экрана"
 
 [node name="VibrationCheck" type="CheckBox" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 button_pressed = true
 text = "Вибрация"
 
 [node name="FullscreenCheck" type="CheckBox" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Полный экран"
 
 [node name="RightCol" type="VBoxContainer" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns"]
@@ -1037,7 +1037,7 @@ theme_override_constants/separation = 7
 [node name="RightHeader" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.82, 0.45, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "КЛАВИШИ"
 
 [node name="RookBindRow" type="HBoxContainer" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol"]
@@ -1046,14 +1046,14 @@ layout_mode = 2
 [node name="Label" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RookBindRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Ладья (+)"
 
 [node name="BindRookButton" type="Button" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RookBindRow"]
 custom_minimum_size = Vector2(78, 0)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "1"
 
 [node name="BishopBindRow" type="HBoxContainer" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol"]
@@ -1062,14 +1062,14 @@ layout_mode = 2
 [node name="Label" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/BishopBindRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Слон (×)"
 
 [node name="BindBishopButton" type="Button" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/BishopBindRow"]
 custom_minimum_size = Vector2(78, 0)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "2"
 
 [node name="KnightBindRow" type="HBoxContainer" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol"]
@@ -1078,14 +1078,14 @@ layout_mode = 2
 [node name="Label" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/KnightBindRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Конь (Г)"
 
 [node name="BindKnightButton" type="Button" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/KnightBindRow"]
 custom_minimum_size = Vector2(78, 0)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "3"
 
 [node name="RestartBindRow" type="HBoxContainer" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol"]
@@ -1094,20 +1094,20 @@ layout_mode = 2
 [node name="Label" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RestartBindRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Рестарт"
 
 [node name="BindRestartButton" type="Button" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RestartBindRow"]
 custom_minimum_size = Vector2(78, 0)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "R"
 
 [node name="RebindHintLabel" type="Label" parent="SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.68, 0.65, 0.78, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Нажми кнопку для смены."
 autowrap_mode = 3
 
@@ -1119,14 +1119,14 @@ theme_override_constants/separation = 12
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Сбросить всё"
 
 [node name="BackSettingsButton" type="Button" parent="SettingsOverlay/Center/Panel/Margin/VBox/BottomRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Назад (Esc)"
 
 [node name="DuelLobbyOverlay" type="Control" parent="."]
@@ -1171,7 +1171,7 @@ theme_override_constants/separation = 11
 [node name="DuelLobbyTitle" type="Label" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.42, 0.86, 1, 1)
-theme_override_font_sizes/font_size = 10
+theme_override_font_sizes/font_size = 15
 text = "ДУЭЛЬ ПО WI-FI / ТОЧКЕ ДОСТУПА"
 horizontal_alignment = 1
 
@@ -1184,14 +1184,14 @@ custom_minimum_size = Vector2(0, 30)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Создать игру (Хост)"
 
 [node name="RoomCodeDisplay" type="Label" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(1, 0.84, 0.28, 1)
-theme_override_font_sizes/font_size = 10
+theme_override_font_sizes/font_size = 15
 text = "IP: ---"
 horizontal_alignment = 1
 
@@ -1201,7 +1201,7 @@ custom_minimum_size = Vector2(0, 30)
 layout_mode = 2
 focus_mode = 0
 theme_override_colors/font_color = Color(0.35, 0.96, 0.56, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Найдена игра: 192.168.43.1 — ВОЙТИ!"
 
 [node name="JoinRow" type="HBoxContainer" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
@@ -1210,14 +1210,14 @@ theme_override_constants/separation = 8
 
 [node name="JoinLbl" type="Label" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "IP хоста:"
 
 [node name="JoinCodeEdit" type="LineEdit" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow"]
 custom_minimum_size = Vector2(180, 28)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 placeholder_text = "192.168.43.1"
 max_length = 32
 
@@ -1225,13 +1225,13 @@ max_length = 32
 custom_minimum_size = Vector2(130, 28)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Подключиться"
 
 [node name="DuelLobbyStatus" type="Label" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.84, 0.82, 0.92, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = "Подключитесь к одному Wi-Fi или точке доступа телефона."
 horizontal_alignment = 1
 autowrap_mode = 3
@@ -1239,7 +1239,7 @@ autowrap_mode = 3
 [node name="DuelLobbyBackBtn" type="Button" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Назад (Esc)"
 
 [node name="DuelResultOverlay" type="Control" parent="."]
@@ -1284,28 +1284,28 @@ theme_override_constants/separation = 10
 [node name="DuelResultTitle" type="Label" parent="DuelResultOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.84, 0.28, 1)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 24
 text = "ПОБЕДА!"
 horizontal_alignment = 1
 
 [node name="DuelResultReason" type="Label" parent="DuelResultOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.92, 0.86, 0.72, 1)
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Соперник проиграл!"
 horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="DuelResultScore" type="Label" parent="DuelResultOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Ты: 0 очк. | Соперник: 0 очк."
 horizontal_alignment = 1
 
 [node name="DuelRematchStatus" type="Label" parent="DuelResultOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.45, 0.88, 1, 1)
-theme_override_font_sizes/font_size = 7
+theme_override_font_sizes/font_size = 10
 text = ""
 horizontal_alignment = 1
 
@@ -1317,12 +1317,12 @@ theme_override_constants/separation = 12
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Реванш"
 
 [node name="DuelMenuButton" type="Button" parent="DuelResultOverlay/Center/Panel/Margin/VBox/BtnRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 8
+theme_override_font_sizes/font_size = 12
 text = "Главное меню"

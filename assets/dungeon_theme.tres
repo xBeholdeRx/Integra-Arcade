@@ -1,6 +1,6 @@
 [gd_resource type="Theme" load_steps=13 format=3]
 
-[ext_resource type="FontFile" path="res://assets/fonts/PressStart2P-Regular.ttf" id="1_font"]
+[ext_resource type="FontFile" path="res://assets/fonts/Philosopher-Bold.ttf" id="1_font"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
 bg_color = Color(0.075, 0.082, 0.108, 0.96)
@@ -124,7 +124,7 @@ anti_aliasing = false
 
 [resource]
 default_font = ExtResource("1_font")
-default_font_size = 8
+default_font_size = 12
 Button/colors/font_color = Color(0.93, 0.92, 0.90, 1)
 Button/colors/font_disabled_color = Color(0.98, 0.96, 0.88, 1)
 Button/colors/font_hover_color = Color(1, 0.97, 0.84, 1)
@@ -141,6 +141,9 @@ HSlider/styles/grabber_area = SubResource("StyleBoxFlat_slider_fill")
 HSlider/styles/grabber_area_highlight = SubResource("StyleBoxFlat_slider_fill")
 HSlider/styles/slider = SubResource("StyleBoxFlat_slider_bg")
 Label/colors/font_color = Color(0.93, 0.92, 0.90, 1)
+Label/colors/font_shadow_color = Color(0.02, 0.02, 0.04, 0.85)
+Label/constants/shadow_offset_x = 1
+Label/constants/shadow_offset_y = 1
 LineEdit/colors/caret_color = Color(0.94, 0.90, 0.78, 1)
 LineEdit/colors/font_color = Color(0.95, 0.95, 0.94, 1)
 LineEdit/colors/font_placeholder_color = Color(0.50, 0.53, 0.62, 1)

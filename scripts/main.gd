@@ -46,6 +46,7 @@ enum HazardPhase {
 	WAVE_ROLLING,
 }
 
+@onready var dungeon_backdrop: DungeonBackdrop = $DungeonBackdrop
 @onready var board_view: BoardView = $BoardView
 @onready var opponent_board_view: BoardView = $OpponentBoardView
 @onready var hud: Control = $HUD
@@ -202,6 +203,7 @@ var _slow_timer: float = 0.0
 var _teleport_slow_timer: float = 0.0
 var _teleport_targeting: bool = false
 var _queen_timer: float = 0.0
+var _hitstop_timer: float = 0.0
 var _saved_piece_before_queen: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _stage_offset: Vector2 = Vector2.ZERO
 
@@ -396,6 +398,11 @@ func _apply_duel_layout() -> void:
 
 func _process(delta: float) -> void:
 	if _app_state != AppState.PLAYING or _is_modal_open():
+		return
+
+	if _hitstop_timer > 0.0:
+		# Короткий хитстоп-удар (0.055с) при срубании врага — даёт сочный вес удара!
+		_hitstop_timer = maxf(_hitstop_timer - delta, 0.0)
 		return
 
 	if _teleport_targeting:
@@ -643,6 +650,7 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1) -> void:
 	_slow_timer = 0.0
 	_teleport_slow_timer = 0.0
 	_teleport_targeting = false
+	_hitstop_timer = 0.0
 	_queen_timer = 0.0
 	_saved_piece_before_queen = ChessRules.PieceType.ROOK
 
@@ -1107,7 +1115,7 @@ func _populate_leaderboard_ui() -> void:
 		var empty_lbl: Label = Label.new()
 		empty_lbl.text = "Пока нет завершённых забегов."
 		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		empty_lbl.add_theme_font_size_override("font_size", 8)
+		empty_lbl.add_theme_font_size_override("font_size", 12)
 		empty_lbl.add_theme_color_override("font_color", Color(0.68, 0.65, 0.78, 1.0))
 		leaderboard_list_box.add_child(empty_lbl)
 		return
@@ -1139,7 +1147,7 @@ func _populate_leaderboard_ui() -> void:
 			coins_val,
 		]
 		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		row.add_theme_font_size_override("font_size", 8)
+		row.add_theme_font_size_override("font_size", 12)
 		row.add_theme_color_override("font_color", rank_colors[mini(i, rank_colors.size() - 1)])
 		leaderboard_list_box.add_child(row)
 
@@ -1807,11 +1815,12 @@ func _try_kill_phantom_at_player() -> bool:
 	_phantom_respawn_timer = PHANTOM_RESPAWN_COOLDOWN
 	_sync_phantom_visuals()
 
-	_sfx.play_powerup()
-	_vibrate(45)
+	_hitstop_timer = 0.055
+	_sfx.play_enemy_kill()
+	_vibrate(50)
 	if _settings.screen_shake:
-		board_view.trigger_shake(3.5, 0.14)
-	board_view.spawn_sparks(_player_cell, Color(1.0, 0.30, 0.42, 1.0), 16)
+		board_view.trigger_shake(4.8, 0.16)
+	board_view.spawn_obsidian_shards(_player_cell, 18)
 	board_view.spawn_sparks(_player_cell, col, 10)
 	board_view.spawn_score_popup(_player_cell, "+%d +2х!" % reward, col)
 	return true
@@ -2104,6 +2113,7 @@ func _refresh_state(animate_move: bool) -> void:
 	_update_hud()
 	if _is_duel:
 		_update_duel_top_bar()
+	dungeon_backdrop.set_low_moves_danger(_app_state == AppState.PLAYING and not _is_modal_open() and _moves_left_for_coin <= 1)
 
 
 func _update_duel_top_bar() -> void:

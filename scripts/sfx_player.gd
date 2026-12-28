@@ -1,11 +1,13 @@
 class_name SfxPlayer
 extends Node
 
-## Процедурный 8-битный синтезатор звуков и лёгкой фоновой музыки подземелья
-## (AudioStreamWAV в памяти, без внешних аудиофайлов).
+## Процедурный мрачный готический саунд-дизайн (без внешних аудиофайлов):
+## - Глухие каменные стуки фигур, звон клинка при срубании чёрного врага,
+##   соборный колокол удара, хрустальные перезвоны монет и рун.
+## - Мрачный зацикленный органно-виолончельный эмбиент в ре миноре.
 
 const SAMPLE_RATE: int = 22050
-const POOL_SIZE: int = 6
+const POOL_SIZE: int = 8
 
 var _players: Array[AudioStreamPlayer] = []
 var _music_player: AudioStreamPlayer
@@ -24,23 +26,23 @@ func _ready() -> void:
 		add_child(player)
 		_players.append(player)
 
-	_streams["move"] = _gen_sweep(190.0, 105.0, 0.065, "square", 0.28)
-	_streams["shift_rook"] = _gen_notes(PackedFloat32Array([240.0, 360.0]), 0.045, "square", 0.24)
-	_streams["shift_bishop"] = _gen_notes(PackedFloat32Array([310.0, 465.0]), 0.045, "square", 0.24)
-	_streams["shift_knight"] = _gen_notes(PackedFloat32Array([380.0, 570.0]), 0.045, "square", 0.24)
-	_streams["coin"] = _gen_notes(PackedFloat32Array([659.25, 987.77]), 0.065, "square", 0.30)
-	_streams["strike"] = _gen_strike(0.18, 0.34)
-	_streams["wave_tick"] = _gen_strike(0.085, 0.22)
-	_streams["expand"] = _gen_notes(PackedFloat32Array([392.0, 493.88, 587.33, 783.99]), 0.075, "square", 0.30)
-	_streams["powerup"] = _gen_notes(PackedFloat32Array([523.25, 659.25, 1046.5]), 0.06, "square", 0.28)
-	_streams["shield_break"] = _gen_notes(PackedFloat32Array([784.0, 523.25, 293.66]), 0.055, "square", 0.32)
-	_streams["game_over"] = _gen_notes(PackedFloat32Array([329.63, 277.18, 220.0, 146.83]), 0.105, "square", 0.30)
-	_streams["ui"] = _gen_sweep(520.0, 410.0, 0.035, "square", 0.18)
+	_streams["move"] = _gen_stone_clack(145.0, 58.0, 0.085, 0.42)
+	_streams["shift_rook"] = _gen_stone_lock(180.0, 270.0, 0.11, 0.34)
+	_streams["shift_bishop"] = _gen_bell_chime(PackedFloat32Array([440.0, 659.25]), 0.08, 0.24)
+	_streams["shift_knight"] = _gen_stone_clack(280.0, 120.0, 0.09, 0.36)
+	_streams["coin"] = _gen_bell_chime(PackedFloat32Array([587.33, 880.0]), 0.10, 0.30)
+	_streams["enemy_kill"] = _gen_blade_shatter(0.26, 0.48)
+	_streams["strike"] = _gen_cathedral_toll(110.0, 0.34, 0.44)
+	_streams["wave_tick"] = _gen_ember_whoosh(0.11, 0.26)
+	_streams["expand"] = _gen_cathedral_chord(PackedFloat32Array([146.83, 220.0, 293.66, 440.0]), 0.55, 0.36)
+	_streams["powerup"] = _gen_bell_chime(PackedFloat32Array([440.0, 587.33, 880.0]), 0.11, 0.32)
+	_streams["shield_break"] = _gen_glass_shatter(0.28, 0.42)
+	_streams["game_over"] = _gen_cathedral_chord(PackedFloat32Array([146.83, 174.61, 207.65, 110.0]), 0.72, 0.40)
+	_streams["ui"] = _gen_stone_clack(340.0, 180.0, 0.045, 0.22)
 
-	# Лёгкая зацикленная 8-битная мелодия тёмного подземелья (ре минор)
 	_music_player = AudioStreamPlayer.new()
 	add_child(_music_player)
-	_music_player.stream = _gen_dungeon_bgm()
+	_music_player.stream = _gen_gothic_ambient_bgm()
 	_update_music_state()
 
 
@@ -67,7 +69,7 @@ func _update_music_state() -> void:
 			_music_player.stop()
 		return
 
-	var effective: float = music_volume * (0.55 if _music_ducked else 1.0)
+	var effective: float = music_volume * (0.48 if _music_ducked else 1.0)
 	_music_player.volume_db = linear_to_db(maxf(effective, 0.001))
 	if not _music_player.playing:
 		_music_player.play()
@@ -88,8 +90,12 @@ func play_shift(piece: ChessRules.PieceType) -> void:
 
 
 func play_coin(combo: int = 1) -> void:
-	var pitch: float = 1.0 + float(clampi(combo - 1, 0, 5)) * 0.07
+	var pitch: float = 1.0 + float(clampi(combo - 1, 0, 5)) * 0.06
 	_play("coin", pitch)
+
+
+func play_enemy_kill() -> void:
+	_play("enemy_kill")
 
 
 func play_strike() -> void:
@@ -97,7 +103,7 @@ func play_strike() -> void:
 
 
 func play_wave_tick(step_index: int = 0) -> void:
-	var pitch: float = 0.92 + float(clampi(step_index, 0, 10)) * 0.035
+	var pitch: float = 0.88 + float(clampi(step_index, 0, 10)) * 0.032
 	_play("wave_tick", pitch)
 
 
@@ -144,152 +150,253 @@ func _make_wav(samples: PackedByteArray) -> AudioStreamWAV:
 	return wav
 
 
-func _triangle(phase: float) -> float:
-	var t: float = fposmod(phase / TAU, 1.0)
-	return 4.0 * absf(t - 0.5) - 1.0
+## Глухой благородный стук каменной шахматной фигуры о плиту
+func _gen_stone_clack(start_freq: float, end_freq: float, duration: float, amp: float) -> AudioStreamWAV:
+	var count: int = maxi(1, int(duration * float(SAMPLE_RATE)))
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 101
+	var phase: float = 0.0
+	var lp_noise: float = 0.0
+
+	for i: int in range(count):
+		var t: float = float(i) / float(count)
+		var freq: float = lerpf(start_freq, end_freq, pow(t, 0.5))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		lp_noise = lp_noise * 0.72 + rng.randf_range(-1.0, 1.0) * 0.28
+		var click_env: float = exp(-t * 18.0)
+		var body_env: float = exp(-t * 8.5)
+		var sig: float = (sin(phase) * 0.65 + sin(phase * 2.13) * 0.22) * body_env + lp_noise * 0.55 * click_env
+		var val: int = clampi(int(sig * amp * 32767.0), -32768, 32767)
+		data.encode_s16(i * 2, val)
+	return _make_wav(data)
 
 
-func _gen_dungeon_bgm() -> AudioStreamWAV:
-	# Спокойная 8-тактовая мелодия в ре миноре (Dm -> Bb -> Gm -> A -> Dm -> C -> Bb -> A)
-	# Мягкие треугольные волны (без резкого писка) + тёплый низкий бас.
-	var step_sec: float = 0.24
-	var samples_per_step: int = int(step_sec * float(SAMPLE_RATE))
+## Каменный сдвиг / металлическая защёлка при смене фигуры
+func _gen_stone_lock(f1: float, f2: float, duration: float, amp: float) -> AudioStreamWAV:
+	var count: int = maxi(1, int(duration * float(SAMPLE_RATE)))
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var p1: float = 0.0
+	var p2: float = 0.0
+	for i: int in range(count):
+		var t: float = float(i) / float(count)
+		p1 += TAU * f1 / float(SAMPLE_RATE)
+		p2 += TAU * f2 / float(SAMPLE_RATE)
+		var env: float = minf(t * 25.0, 1.0) * exp(-t * 6.5)
+		var sig: float = (sin(p1) * 0.55 + sin(p2) * 0.35 + sin(p2 * 1.5) * 0.15) * env
+		data.encode_s16(i * 2, clampi(int(sig * amp * 32767.0), -32768, 32767))
+	return _make_wav(data)
 
-	# 32 шага (~7.68 сек плавного цикла)
-	var melody: PackedFloat32Array = PackedFloat32Array([
-		293.66, 349.23, 440.00, 349.23,   # Dm: D4 F4 A4 F4
-		233.08, 293.66, 349.23, 293.66,   # Bb: Bb3 D4 F4 D4
-		196.00, 293.66, 392.00, 349.23,   # Gm: G3 D4 G4 F4
-		220.00, 277.18, 329.63, 277.18,   # A : A3 C#4 E4 C#4
-		293.66, 440.00, 523.25, 440.00,   # Dm: D4 A4 C5 A4
-		261.63, 329.63, 392.00, 329.63,   # C : C4 E4 G4 E4
-		233.08, 349.23, 440.00, 349.23,   # Bb: Bb3 F4 A4 F4
-		220.00, 329.63, 277.18, 220.00,   # A : A3 E4 C#4 A3
+
+## Серебряный колокольчик / хрустальный перезвон (монеты, руны, Слон)
+func _gen_bell_chime(freqs: PackedFloat32Array, step_dur: float, amp: float) -> AudioStreamWAV:
+	var step_samples: int = maxi(1, int(step_dur * float(SAMPLE_RATE)))
+	var tail_samples: int = int(0.24 * float(SAMPLE_RATE))
+	var total: int = step_samples * freqs.size() + tail_samples
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(total * 2)
+
+	for i: int in range(total):
+		var sum: float = 0.0
+		var sec: float = float(i) / float(SAMPLE_RATE)
+		for n: int in range(freqs.size()):
+			var onset: float = float(n) * step_dur
+			if sec >= onset:
+				var dt: float = sec - onset
+				var env: float = minf(dt * 80.0, 1.0) * exp(-dt * 9.5)
+				var f: float = freqs[n]
+				sum += (sin(TAU * f * dt) * 0.62 + sin(TAU * f * 2.0 * dt) * 0.24 + sin(TAU * f * 3.01 * dt) * 0.14) * env
+		data.encode_s16(i * 2, clampi(int(sum * amp * 32767.0), -32768, 32767))
+	return _make_wav(data)
+
+
+## Стальной звон клинка + раскол обсидиана (срубание чёрного врага!)
+func _gen_blade_shatter(duration: float, amp: float) -> AudioStreamWAV:
+	var count: int = maxi(1, int(duration * float(SAMPLE_RATE)))
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 404
+	var sub_phase: float = 0.0
+	var prev_n: float = 0.0
+
+	for i: int in range(count):
+		var t: float = float(i) / float(count)
+		var sec: float = float(i) / float(SAMPLE_RATE)
+		var sub_f: float = lerpf(165.0, 48.0, t)
+		sub_phase += TAU * sub_f / float(SAMPLE_RATE)
+		var wn: float = rng.randf_range(-1.0, 1.0)
+		var hp_n: float = wn - prev_n * 0.82
+		prev_n = wn
+		# Металлические негармонические обертоны клинка
+		var ring: float = (
+			sin(TAU * 920.0 * sec) * 0.30
+			+ sin(TAU * 1480.0 * sec) * 0.25
+			+ sin(TAU * 2310.0 * sec) * 0.18
+		) * exp(-t * 8.5)
+		var sub: float = sin(sub_phase) * 0.65 * exp(-t * 9.0)
+		var crunch: float = hp_n * 0.45 * exp(-t * 14.0)
+		var mixed: float = (sub + ring + crunch) * amp
+		data.encode_s16(i * 2, clampi(int(mixed * 32767.0), -32768, 32767))
+	return _make_wav(data)
+
+
+## Глубокий готический удар колокола + грохот (красная атака)
+func _gen_cathedral_toll(base_freq: float, duration: float, amp: float) -> AudioStreamWAV:
+	var count: int = maxi(1, int(duration * float(SAMPLE_RATE)))
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 666
+	var lp: float = 0.0
+
+	for i: int in range(count):
+		var t: float = float(i) / float(count)
+		var sec: float = float(i) / float(SAMPLE_RATE)
+		lp = lp * 0.86 + rng.randf_range(-1.0, 1.0) * 0.14
+		var bell: float = (
+			sin(TAU * base_freq * sec) * 0.55
+			+ sin(TAU * base_freq * 1.98 * sec) * 0.28
+			+ sin(TAU * base_freq * 2.42 * sec) * 0.17
+		) * exp(-t * 5.2)
+		var rumble: float = lp * 0.60 * exp(-t * 7.5)
+		var sig: float = (bell + rumble) * amp
+		data.encode_s16(i * 2, clampi(int(sig * 32767.0), -32768, 32767))
+	return _make_wav(data)
+
+
+## Мягкий огненно-каменный шорох шага волны / пешки
+func _gen_ember_whoosh(duration: float, amp: float) -> AudioStreamWAV:
+	var count: int = maxi(1, int(duration * float(SAMPLE_RATE)))
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 212
+	var lp: float = 0.0
+	var phase: float = 0.0
+	for i: int in range(count):
+		var t: float = float(i) / float(count)
+		phase += TAU * lerpf(210.0, 82.0, t) / float(SAMPLE_RATE)
+		lp = lp * 0.78 + rng.randf_range(-1.0, 1.0) * 0.22
+		var env: float = sin(PI * t) * (1.0 - t * 0.4)
+		var sig: float = (sin(phase) * 0.45 + lp * 0.65) * env * amp
+		data.encode_s16(i * 2, clampi(int(sig * 32767.0), -32768, 32767))
+	return _make_wav(data)
+
+
+## Звон разбитого хрустального щита
+func _gen_glass_shatter(duration: float, amp: float) -> AudioStreamWAV:
+	var count: int = maxi(1, int(duration * float(SAMPLE_RATE)))
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 909
+	var prev_n: float = 0.0
+	for i: int in range(count):
+		var t: float = float(i) / float(count)
+		var sec: float = float(i) / float(SAMPLE_RATE)
+		var wn: float = rng.randf_range(-1.0, 1.0)
+		var hp: float = wn - prev_n * 0.90
+		prev_n = wn
+		var shards: float = (
+			sin(TAU * 1320.0 * sec) * 0.30
+			+ sin(TAU * 1890.0 * sec) * 0.25
+			+ sin(TAU * 2740.0 * sec) * 0.20
+		) * exp(-t * 9.0)
+		var sig: float = (shards + hp * 0.42 * exp(-t * 10.0)) * amp
+		data.encode_s16(i * 2, clampi(int(sig * 32767.0), -32768, 32767))
+	return _make_wav(data)
+
+
+## Торжественный мрачный органный аккорд (расширение арены / Game Over)
+func _gen_cathedral_chord(freqs: PackedFloat32Array, duration: float, amp: float) -> AudioStreamWAV:
+	var count: int = maxi(1, int(duration * float(SAMPLE_RATE)))
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	for i: int in range(count):
+		var t: float = float(i) / float(count)
+		var sec: float = float(i) / float(SAMPLE_RATE)
+		var env: float = minf(t * 10.0, 1.0) * pow(1.0 - t, 1.6)
+		var sum: float = 0.0
+		for f: float in freqs:
+			sum += (sin(TAU * f * sec) * 0.65 + sin(TAU * f * 2.0 * sec) * 0.25 + sin(TAU * f * 3.0 * sec) * 0.10)
+		sum /= float(maxi(freqs.size(), 1))
+		data.encode_s16(i * 2, clampi(int(sum * env * amp * 32767.0), -32768, 32767))
+	return _make_wav(data)
+
+
+## Мрачный готический органно-струнный эмбиент в ре миноре (бесшовный цикл 12.8с)
+func _gen_gothic_ambient_bgm() -> AudioStreamWAV:
+	var bar_sec: float = 1.6
+	var bar_samples: int = int(bar_sec * float(SAMPLE_RATE))
+	# 8 мрачных аккордов: Dm -> Bb -> Gm -> A7 -> Dm -> C -> Bb -> A
+	var bass_roots: PackedFloat32Array = PackedFloat32Array([
+		73.42, 58.27, 98.00, 110.00,
+		73.42, 65.41, 58.27, 55.00,
+	])
+	var pad_thirds: PackedFloat32Array = PackedFloat32Array([
+		174.61, 146.83, 233.08, 220.00,
+		174.61, 164.81, 146.83, 138.59,
+	])
+	var pad_fifths: PackedFloat32Array = PackedFloat32Array([
+		220.00, 174.61, 293.66, 277.18,
+		220.00, 196.00, 174.61, 164.81,
+	])
+	# Медленная готическая мелодия колокольчика/арфы (по 2 ноты на такт)
+	var bell_notes: PackedFloat32Array = PackedFloat32Array([
+		293.66, 349.23,  293.66, 233.08,
+		293.66, 392.00,  329.63, 277.18,
+		440.00, 349.23,  392.00, 329.63,
+		349.23, 293.66,  277.18, 220.00,
 	])
 
-	var bass: PackedFloat32Array = PackedFloat32Array([
-		146.83, 146.83, 116.54, 116.54,
-		98.00,  98.00,  110.00, 110.00,
-		146.83, 146.83, 130.81, 130.81,
-		116.54, 116.54, 110.00, 110.00,
-	])
-
-	var total_samples: int = melody.size() * samples_per_step
+	var total_samples: int = bass_roots.size() * bar_samples
 	var data: PackedByteArray = PackedByteArray()
 	data.resize(total_samples * 2)
 
-	var lead_phase: float = 0.0
-	var bass_phase: float = 0.0
-	var pulse_phase: float = 0.0
+	var p_bass: float = 0.0
+	var p_mid1: float = 0.0
+	var p_mid2: float = 0.0
+	var p_bell: float = 0.0
 
-	for s: int in range(melody.size()):
-		var lead_freq: float = melody[s]
-		var bass_freq: float = bass[floori(float(s) / 2.0)]
-		var shimmer_freq: float = lead_freq * 2.0
+	for b: int in range(bass_roots.size()):
+		var f_bass: float = bass_roots[b]
+		var f_m1: float = pad_thirds[b]
+		var f_m2: float = pad_fifths[b]
+		var half_bar: int = floori(float(bar_samples) * 0.5)
 
-		for i: int in range(samples_per_step):
-			var idx: int = s * samples_per_step + i
-			var local_t: float = float(i) / float(samples_per_step)
+		for i: int in range(bar_samples):
+			var idx: int = b * bar_samples + i
+			var bt: float = float(i) / float(bar_samples)
+			var sub_idx: int = 0 if i < half_bar else 1
+			var f_bell: float = bell_notes[b * 2 + sub_idx]
+			var local_i: int = i if i < half_bar else (i - half_bar)
+			var bell_t: float = float(local_i) / float(half_bar)
 
-			lead_phase += TAU * lead_freq / float(SAMPLE_RATE)
-			bass_phase += TAU * bass_freq / float(SAMPLE_RATE)
-			pulse_phase += TAU * shimmer_freq / float(SAMPLE_RATE)
+			p_bass += TAU * f_bass / float(SAMPLE_RATE)
+			p_mid1 += TAU * f_m1 / float(SAMPLE_RATE)
+			p_mid2 += TAU * f_m2 / float(SAMPLE_RATE)
+			p_bell += TAU * f_bell / float(SAMPLE_RATE)
 
-			# Плавная огибающая ноты (без щелчков)
-			var attack: float = minf(local_t * 14.0, 1.0)
-			var release: float = minf((1.0 - local_t) * 8.0, 1.0)
-			var lead_env: float = attack * (0.45 + 0.55 * (1.0 - local_t)) * release
-			var bass_env: float = 0.65 + 0.35 * (1.0 - local_t)
+			# Тёплый органно-виолончельный перелив с мягким дыханием (0 щелчков)
+			var pad_env: float = 0.72 + 0.28 * sin(PI * bt)
+			var organ_bass: float = (sin(p_bass) * 0.65 + sin(p_bass * 2.0) * 0.25) * 0.13 * pad_env
+			var organ_pad: float = (
+				sin(p_mid1) * 0.45 + sin(p_mid1 * 2.0) * 0.14
+				+ sin(p_mid2) * 0.40 + sin(p_mid2 * 2.0) * 0.12
+			) * 0.075 * pad_env
 
-			var lead_sig: float = _triangle(lead_phase) * 0.11 * lead_env
-			var bass_sig: float = _triangle(bass_phase) * 0.095 * bass_env
-			# Очень тихий 8-битный «перелив» на октаву выше в начале каждой 4-й ноты
-			var shimmer_sig: float = 0.0
-			if s % 4 == 0:
-				var sq: float = 1.0 if sin(pulse_phase) >= 0.0 else -1.0
-				shimmer_sig = sq * 0.018 * (1.0 - local_t) * (1.0 - local_t)
+			# Тихий хрустальный перебор арфы/колокольчика
+			var bell_env: float = minf(bell_t * 28.0, 1.0) * exp(-bell_t * 3.8)
+			var bell_sig: float = (sin(p_bell) * 0.75 + sin(p_bell * 2.0) * 0.25) * 0.068 * bell_env
 
-			var mixed: float = lead_sig + bass_sig + shimmer_sig
-			var val: int = clampi(int(mixed * 32767.0), -32768, 32767)
-			data.encode_s16(idx * 2, val)
+			var mixed: float = organ_bass + organ_pad + bell_sig
+			data.encode_s16(idx * 2, clampi(int(mixed * 32767.0), -32768, 32767))
 
 	var wav: AudioStreamWAV = _make_wav(data)
 	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	wav.loop_begin = 0
 	wav.loop_end = total_samples
 	return wav
-
-
-func _gen_sweep(
-	start_freq: float,
-	end_freq: float,
-	duration: float,
-	wave: String,
-	amp: float
-) -> AudioStreamWAV:
-	var count: int = maxi(1, int(duration * float(SAMPLE_RATE)))
-	var data: PackedByteArray = PackedByteArray()
-	data.resize(count * 2)
-
-	var phase: float = 0.0
-	for i: int in range(count):
-		var t: float = float(i) / float(count)
-		var freq: float = lerpf(start_freq, end_freq, t)
-		phase += TAU * freq / float(SAMPLE_RATE)
-		var env: float = (1.0 - t) * (1.0 - t)
-		var raw: float = (1.0 if sin(phase) >= 0.0 else -1.0) if wave == "square" else sin(phase)
-		var val: int = clampi(int(raw * env * amp * 32767.0), -32768, 32767)
-		data.encode_s16(i * 2, val)
-
-	return _make_wav(data)
-
-
-func _gen_notes(
-	freqs: PackedFloat32Array,
-	note_duration: float,
-	wave: String,
-	amp: float
-) -> AudioStreamWAV:
-	var per_note: int = maxi(1, int(note_duration * float(SAMPLE_RATE)))
-	var total: int = per_note * freqs.size()
-	var data: PackedByteArray = PackedByteArray()
-	data.resize(total * 2)
-
-	var phase: float = 0.0
-	for n: int in range(freqs.size()):
-		var freq: float = freqs[n]
-		for i: int in range(per_note):
-			var idx: int = n * per_note + i
-			var local_t: float = float(i) / float(per_note)
-			phase += TAU * freq / float(SAMPLE_RATE)
-			var env: float = minf(local_t * 12.0, 1.0) * (1.0 - local_t * 0.75)
-			var raw: float = (1.0 if sin(phase) >= 0.0 else -1.0) if wave == "square" else sin(phase)
-			var val: int = clampi(int(raw * env * amp * 32767.0), -32768, 32767)
-			data.encode_s16(idx * 2, val)
-
-	return _make_wav(data)
-
-
-func _gen_strike(duration: float, amp: float) -> AudioStreamWAV:
-	var count: int = maxi(1, int(duration * float(SAMPLE_RATE)))
-	var data: PackedByteArray = PackedByteArray()
-	data.resize(count * 2)
-
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = 777
-	var phase: float = 0.0
-	var held_noise: float = 0.0
-
-	for i: int in range(count):
-		var t: float = float(i) / float(count)
-		var freq: float = lerpf(150.0, 48.0, t)
-		phase += TAU * freq / float(SAMPLE_RATE)
-		if i % 4 == 0:
-			held_noise = rng.randf_range(-1.0, 1.0)
-		var tone: float = 1.0 if sin(phase) >= 0.0 else -1.0
-		var env: float = pow(1.0 - t, 1.7)
-		var mixed: float = (tone * 0.55 + held_noise * 0.45) * env * amp
-		var val: int = clampi(int(mixed * 32767.0), -32768, 32767)
-		data.encode_s16(i * 2, val)
-
-	return _make_wav(data)

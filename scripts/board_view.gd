@@ -64,6 +64,10 @@ var _phantom_cell: Vector2i = Vector2i(-1, -1)
 var _phantom_type: PhantomEnemy.EnemyType = PhantomEnemy.EnemyType.ROOK
 var _phantom_attack_cells: Array[Vector2i] = []
 var _phantom_progress: float = 0.0
+var _phantom_visual_pos: Vector2 = Vector2.ZERO
+var _phantom_tween: Tween
+var _phantom_afterimages: Array[Dictionary] = []
+var _shards: Array[Dictionary] = []
 var _wave_path_cells: Array[Vector2i] = []
 var _wave_next_cells: Array[Vector2i] = []
 var _wave_burning_cells: Array[Vector2i] = []
@@ -143,7 +147,9 @@ func _load_assets() -> void:
 	_tex_enemies[PhantomEnemy.EnemyType.PAWN] = load("res://assets/sprites/enemy_pawn.png") as Texture2D
 	_tex_enemies[PhantomEnemy.EnemyType.QUEEN] = load("res://assets/sprites/enemy_queen.png") as Texture2D
 
-	if ResourceLoader.exists("res://assets/fonts/PressStart2P-Regular.ttf"):
+	if ResourceLoader.exists("res://assets/fonts/Philosopher-Bold.ttf"):
+		_pixel_font = load("res://assets/fonts/Philosopher-Bold.ttf") as Font
+	elif ResourceLoader.exists("res://assets/fonts/PressStart2P-Regular.ttf"):
 		_pixel_font = load("res://assets/fonts/PressStart2P-Regular.ttf") as Font
 
 
@@ -176,6 +182,29 @@ func _process(delta: float) -> void:
 			if float(ghost["life"]) <= 0.0:
 				_afterimages.remove_at(ai)
 			ai -= 1
+
+	if not _phantom_afterimages.is_empty():
+		var pi: int = _phantom_afterimages.size() - 1
+		while pi >= 0:
+			var pghost: Dictionary = _phantom_afterimages[pi]
+			pghost["life"] = float(pghost["life"]) - delta
+			if float(pghost["life"]) <= 0.0:
+				_phantom_afterimages.remove_at(pi)
+			pi -= 1
+
+	if not _shards.is_empty():
+		var shi: int = _shards.size() - 1
+		while shi >= 0:
+			var sh: Dictionary = _shards[shi]
+			sh["life"] = float(sh["life"]) - delta
+			var svel: Vector2 = sh["vel"] as Vector2
+			svel.y += 220.0 * delta
+			sh["vel"] = svel
+			sh["pos"] = (sh["pos"] as Vector2) + svel * delta
+			sh["rot"] = float(sh["rot"]) + float(sh["rot_speed"]) * delta
+			if float(sh["life"]) <= 0.0:
+				_shards.remove_at(shi)
+			shi -= 1
 
 	if not _sparks.is_empty():
 		var si: int = _sparks.size() - 1
@@ -302,11 +331,77 @@ func set_phantom_visuals(
 	attack_cells: Array[Vector2i],
 	progress: float
 ) -> void:
+	var was_active: bool = _phantom_active
+	var prev_cell: Vector2i = _phantom_cell
+	var prev_pos: Vector2 = _phantom_visual_pos
+
 	_phantom_active = active
 	_phantom_cell = cell
 	_phantom_type = enemy_type
 	_phantom_attack_cells = attack_cells.duplicate()
 	_phantom_progress = clampf(progress, 0.0, 1.0)
+
+	if not active:
+		if _phantom_tween != null and _phantom_tween.is_running():
+			_phantom_tween.kill()
+		queue_redraw()
+		return
+
+	var target_pos: Vector2 = grid_to_local_center(_phantom_cell)
+	if not was_active:
+		if _phantom_tween != null and _phantom_tween.is_running():
+			_phantom_tween.kill()
+		_phantom_visual_pos = target_pos
+	elif cell != prev_cell:
+		_spawn_phantom_afterimages(prev_pos, target_pos, _phantom_type)
+		if _phantom_tween != null and _phantom_tween.is_running():
+			_phantom_tween.kill()
+		_phantom_tween = create_tween()
+		_phantom_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_phantom_tween.tween_method(_set_phantom_visual_pos, _phantom_visual_pos, target_pos, 0.14)
+	elif _phantom_tween == null or not _phantom_tween.is_running():
+		_phantom_visual_pos = target_pos
+	queue_redraw()
+
+
+func _set_phantom_visual_pos(pos: Vector2) -> void:
+	_phantom_visual_pos = pos
+	queue_redraw()
+
+
+func _spawn_phantom_afterimages(from_pos: Vector2, to_pos: Vector2, enemy_type: PhantomEnemy.EnemyType) -> void:
+	for step: int in range(3):
+		var t: float = float(step) / 3.0
+		var pos: Vector2 = from_pos.lerp(to_pos, t)
+		var life: float = 0.16 + t * 0.06
+		_phantom_afterimages.append({
+			"pos": pos,
+			"enemy_type": enemy_type,
+			"life": life,
+			"max_life": life,
+		})
+
+
+func spawn_obsidian_shards(cell: Vector2i, count: int = 18) -> void:
+	var origin: Vector2 = grid_to_local_center(cell)
+	for _i: int in range(count):
+		var angle: float = _shake_rng.randf_range(0.0, TAU)
+		var speed: float = _shake_rng.randf_range(45.0, 135.0)
+		var life: float = _shake_rng.randf_range(0.32, 0.60)
+		var is_crimson: bool = _shake_rng.randf() < 0.28
+		var col: Color = Color(0.92, 0.18, 0.28, 1.0) if is_crimson else Color(0.14, 0.15, 0.20, 1.0)
+		var rim: Color = Color(1.0, 0.60, 0.65, 1.0) if is_crimson else Color(0.55, 0.60, 0.72, 1.0)
+		_shards.append({
+			"pos": origin + Vector2(_shake_rng.randf_range(-6.0, 6.0), _shake_rng.randf_range(-6.0, 6.0)),
+			"vel": Vector2(cos(angle) * speed, sin(angle) * speed - 48.0),
+			"rot": _shake_rng.randf_range(0.0, TAU),
+			"rot_speed": _shake_rng.randf_range(-10.0, 10.0),
+			"size": _shake_rng.randf_range(2.6, 5.2),
+			"color": col,
+			"rim": rim,
+			"life": life,
+			"max_life": life,
+		})
 	queue_redraw()
 
 
@@ -364,7 +459,9 @@ func spawn_score_popup(cell: Vector2i, text: String, color: Color) -> void:
 func clear_popups() -> void:
 	_popups.clear()
 	_sparks.clear()
+	_shards.clear()
 	_afterimages.clear()
+	_phantom_afterimages.clear()
 	_shake_time = 0.0
 	position = _base_position
 	queue_redraw()
@@ -580,8 +677,8 @@ func _draw() -> void:
 			var epos: Vector2 = grid_to_local_pos(ecell)
 			draw_rect(Rect2(epos.x + 2.0, epos.y + 2.0, 28.0, 28.0), Color(0.92, 0.48, 0.10, 0.18), true)
 			_draw_corner_brackets(epos, 3.0, 5.0, echo_col)
-			draw_string(echo_font, epos + Vector2(22.0, 11.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color(0.18, 0.08, 0.04, echo_a))
-			draw_string(echo_font, epos + Vector2(21.0, 10.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color(1.0, 0.88, 0.45, echo_a))
+			draw_string(echo_font, epos + Vector2(21.0, 12.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.18, 0.08, 0.04, echo_a))
+			draw_string(echo_font, epos + Vector2(20.0, 11.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.88, 0.45, echo_a))
 
 	# 5а2. Зона атаки Призрачной фигуры (багрово-пурпурная зарядка; блокируется стенами!)
 	if _phantom_active and not _phantom_attack_cells.is_empty():
@@ -721,22 +818,33 @@ func _draw() -> void:
 		if atex != null:
 			draw_texture_rect(atex, Rect2(apos.x, apos.y + abob, float(TILE_SIZE), float(TILE_SIZE)), false)
 		var badge_font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
-		draw_rect(Rect2(apos.x + 21.0, apos.y + 21.0, 10.0, 10.0), Color(0.06, 0.05, 0.10, 0.9), true)
-		draw_string(badge_font, apos + Vector2(23.0, 29.0), "%d" % _artifact.moves_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, acol)
+		draw_rect(Rect2(apos.x + 20.0, apos.y + 19.0, 11.0, 12.0), Color(0.06, 0.06, 0.09, 0.92), true)
+		draw_string(badge_font, apos + Vector2(23.0, 29.0), "%d" % _artifact.moves_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, acol)
 
-	# 9в. Призрачная вражеская фигура (Ладья / Слон / Конь / Пешка -> Ферзь)
+	# 9в. Дымный шлейф рывка и сама Чёрная вражеская фигура (плавное движение!)
+	for pghost: Dictionary in _phantom_afterimages:
+		var pg_ratio: float = clampf(float(pghost["life"]) / float(pghost["max_life"]), 0.0, 1.0)
+		var pg_tex: Texture2D = _tex_enemies.get(pghost["enemy_type"]) as Texture2D
+		if pg_tex != null:
+			var pg_pos: Vector2 = pghost["pos"] as Vector2
+			draw_texture_rect(
+				pg_tex,
+				Rect2(roundf(pg_pos.x - 16.0), roundf(pg_pos.y - 16.0), float(TILE_SIZE), float(TILE_SIZE)),
+				false,
+				Color(0.18, 0.06, 0.12, pg_ratio * 0.45)
+			)
+
 	if _phantom_active and ChessRules.is_inside_board(_phantom_cell, _board_size):
-		var ph_pos: Vector2 = grid_to_local_pos(_phantom_cell)
-		var ph_bob: float = roundf(sin(_anim_time * 6.0) * 1.5)
+		var ph_top_left: Vector2 = Vector2(roundf(_phantom_visual_pos.x - 16.0), roundf(_phantom_visual_pos.y - 16.0))
+		var ph_bob: float = roundf(sin(_anim_time * 5.2) * 1.2)
 		var ph_col: Color = PhantomEnemy.get_enemy_color(_phantom_type)
-		var aura_a: float = 0.20 + 0.14 * sin(_anim_time * 9.0)
-		draw_rect(Rect2(ph_pos.x + 3.0, ph_pos.y + 3.0, 26.0, 26.0), Color(ph_col.r, ph_col.g, ph_col.b, aura_a), true)
+		var aura_a: float = 0.22 + 0.14 * sin(_anim_time * 8.5)
+		draw_rect(Rect2(ph_top_left.x + 3.0, ph_top_left.y + 3.0, 26.0, 26.0), Color(ph_col.r, ph_col.g, ph_col.b, aura_a), true)
 		var ph_tex: Texture2D = _tex_enemies.get(_phantom_type) as Texture2D
 		if ph_tex != null:
-			draw_texture_rect(ph_tex, Rect2(ph_pos.x, ph_pos.y + ph_bob - 1.0, float(TILE_SIZE), float(TILE_SIZE)), false)
-		# Полоска зарядки атаки прямо под призраком
-		draw_rect(Rect2(ph_pos.x + 4.0, ph_pos.y + 27.0, 24.0, 3.0), Color(0.08, 0.04, 0.10, 0.9), true)
-		draw_rect(Rect2(ph_pos.x + 4.0, ph_pos.y + 27.0, roundf(24.0 * _phantom_progress), 3.0), ph_col, true)
+			draw_texture_rect(ph_tex, Rect2(ph_top_left.x, ph_top_left.y + ph_bob - 1.0, float(TILE_SIZE), float(TILE_SIZE)), false)
+		draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, 24.0, 3.0), Color(0.06, 0.05, 0.08, 0.92), true)
+		draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, roundf(24.0 * _phantom_progress), 3.0), ph_col, true)
 
 	# 10. Призрачный шлейф рывка игрока (afterimage)
 	for ghost: Dictionary in _afterimages:
@@ -787,7 +895,7 @@ func _draw() -> void:
 	_draw_corner_brazier(Vector2(bx - 5.0, by + bs + 5.0), 3.1)
 	_draw_corner_brazier(Vector2(bx + bs + 5.0, by + bs + 5.0), 4.6)
 
-	# 13. Пиксельные искры-частицы
+	# 13. Искры-частицы и обсидиановые осколки срубленных врагов
 	for sp: Dictionary in _sparks:
 		var sp_ratio: float = clampf(float(sp["life"]) / float(sp["max_life"]), 0.0, 1.0)
 		var sp_col: Color = sp["color"] as Color
@@ -796,9 +904,24 @@ func _draw() -> void:
 		var sp_size: float = float(sp["size"])
 		draw_rect(Rect2(roundf(sp_pos.x - sp_size * 0.5), roundf(sp_pos.y - sp_size * 0.5), sp_size, sp_size), draw_col, true)
 
+	for sh: Dictionary in _shards:
+		var sh_ratio: float = clampf(float(sh["life"]) / float(sh["max_life"]), 0.0, 1.0)
+		var pos_s: Vector2 = sh["pos"] as Vector2
+		var sz_s: float = float(sh["size"])
+		var ang: float = float(sh["rot"])
+		var fill_c: Color = sh["color"] as Color
+		var rim_c: Color = sh["rim"] as Color
+		var pts: PackedVector2Array = PackedVector2Array([
+			pos_s + Vector2(cos(ang) * sz_s, sin(ang) * sz_s),
+			pos_s + Vector2(cos(ang + 2.1) * sz_s * 0.85, sin(ang + 2.1) * sz_s * 0.85),
+			pos_s + Vector2(cos(ang + 4.2) * sz_s * 0.70, sin(ang + 4.2) * sz_s * 0.70),
+		])
+		draw_colored_polygon(pts, Color(fill_c.r, fill_c.g, fill_c.b, sh_ratio))
+		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[0]]), Color(rim_c.r, rim_c.g, rim_c.b, sh_ratio * 0.85), 1.0)
+
 	# 14. Всплывающие очки
 	var font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
-	var popup_font_size: int = 8 if _pixel_font != null else 13
+	var popup_font_size: int = 12 if _pixel_font != null else 13
 	for popup: Dictionary in _popups:
 		var life_ratio: float = clampf(float(popup["life"]) / float(popup["max_life"]), 0.0, 1.0)
 		var base_color: Color = popup["color"] as Color
@@ -806,8 +929,8 @@ func _draw() -> void:
 		var shadow_color: Color = Color(0.0, 0.0, 0.0, life_ratio * 0.9)
 		var pos: Vector2 = popup["pos"] as Vector2
 		var label_text: String = String(popup["text"])
-		draw_string(font, pos + Vector2(-35.0, 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 72.0, popup_font_size, shadow_color)
-		draw_string(font, pos + Vector2(-36.0, 0.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 72.0, popup_font_size, text_color)
+		draw_string(font, pos + Vector2(-43.0, 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 88.0, popup_font_size, shadow_color)
+		draw_string(font, pos + Vector2(-44.0, 0.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 88.0, popup_font_size, text_color)
 
 	# 15. Баннер расширения арены
 	if _banner_time > 0.0:
@@ -824,16 +947,16 @@ func _draw() -> void:
 			_banner_title,
 			HORIZONTAL_ALIGNMENT_CENTER,
 			banner_rect.size.x,
-			12 if _pixel_font != null else 18,
+			18 if _pixel_font != null else 18,
 			accent_col
 		)
 		draw_string(
 			font,
-			Vector2(banner_rect.position.x, banner_rect.position.y + 49.0),
+			Vector2(banner_rect.position.x, banner_rect.position.y + 50.0),
 			_banner_subtitle,
 			HORIZONTAL_ALIGNMENT_CENTER,
 			banner_rect.size.x,
-			8 if _pixel_font != null else 12,
+			12 if _pixel_font != null else 12,
 			sub_col
 		)
 

@@ -10,6 +10,8 @@ var _stone_tex: Texture2D
 var _ash: Array[Dictionary] = []
 var _time: float = 0.0
 var _view_size: Vector2 = Vector2(640.0, 360.0)
+var _low_moves_danger: bool = false
+var _danger_alpha: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
@@ -37,9 +39,15 @@ func _refresh_view_size() -> void:
 		_view_size = vp
 
 
+func set_low_moves_danger(active: bool) -> void:
+	_low_moves_danger = active
+
+
 func _process(delta: float) -> void:
 	_time += delta
 	_refresh_view_size()
+	var target_a: float = 1.0 if _low_moves_danger else 0.0
+	_danger_alpha = move_toward(_danger_alpha, target_a, delta * 3.5)
 	for mote: Dictionary in _ash:
 		var y: float = float(mote["y"]) + float(mote["speed"]) * delta
 		if y > _view_size.y + 4.0:
@@ -77,3 +85,19 @@ func _draw() -> void:
 		var a: float = float(mote["alpha"]) * (0.7 + 0.3 * sin(_time * 2.8 + float(mote["phase"])))
 		var col: Color = Color(0.76, 0.80, 0.88, a)
 		draw_rect(Rect2(roundf(ex), roundf(ey), sz, sz), col, true)
+
+	# 4. Тревожная пульсирующая кровавая виньетка по краям экрана, когда остался 1 ход!
+	if _danger_alpha > 0.01:
+		var pulse: float = (0.55 + 0.45 * sin(_time * 7.5)) * _danger_alpha
+		var bands: Array[Vector2] = [
+			Vector2(24.0, 0.14 * pulse),
+			Vector2(12.0, 0.22 * pulse),
+			Vector2(4.0, 0.36 * pulse),
+		]
+		for b: Vector2 in bands:
+			var w: float = b.x
+			var c: Color = Color(0.86, 0.08, 0.14, b.y)
+			draw_rect(Rect2(0.0, 0.0, _view_size.x, w), c, true)
+			draw_rect(Rect2(0.0, _view_size.y - w, _view_size.x, w), c, true)
+			draw_rect(Rect2(0.0, w, w, _view_size.y - w * 2.0), c, true)
+			draw_rect(Rect2(_view_size.x - w, w, w, _view_size.y - w * 2.0), c, true)
