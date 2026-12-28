@@ -85,9 +85,9 @@ enum HazardPhase {
 @onready var duel_menu_button: Button = $DuelResultOverlay/Center/Panel/Margin/VBox/BtnRow/DuelMenuButton
 
 @onready var duel_lobby_overlay: Control = $DuelLobbyOverlay
-@onready var server_url_edit: LineEdit = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ServerRow/ServerUrlEdit
 @onready var create_room_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow/CreateRoomBtn
 @onready var room_code_display: Label = $DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow/RoomCodeDisplay
+@onready var found_host_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/FoundHostBtn
 @onready var join_code_edit: LineEdit = $DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow/JoinCodeEdit
 @onready var join_room_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow/JoinRoomBtn
 @onready var duel_lobby_status: Label = $DuelLobbyOverlay/Center/Panel/Margin/VBox/DuelLobbyStatus
@@ -149,6 +149,7 @@ var _rebinding_action: String = ""
 var _is_blitz: bool = false
 var _is_duel: bool = false
 var _duel_room_code: String = ""
+var _discovered_host_ip: String = ""
 var _duel_sync_accum: float = 0.0
 var _opponent_score: int = 0
 var _opponent_combo: int = 1
@@ -283,10 +284,12 @@ func _connect_signals() -> void:
 	how_to_back_button.pressed.connect(_close_how_to)
 
 	create_room_btn.pressed.connect(_on_create_room_pressed)
+	found_host_btn.pressed.connect(_on_found_host_pressed)
 	join_room_btn.pressed.connect(_on_join_room_pressed)
 	duel_lobby_back_btn.pressed.connect(_close_duel_lobby)
 
-	_duel.room_created.connect(_on_duel_room_created)
+	_duel.host_started.connect(_on_duel_host_started)
+	_duel.lan_host_found.connect(_on_lan_host_found)
 	_duel.duel_started.connect(_on_duel_started)
 	_duel.opponent_state_received.connect(_on_opponent_state_received)
 	_duel.opponent_died.connect(_on_opponent_died)
@@ -570,62 +573,89 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1) -> void:
 		board_view.show_arena_banner("РЕЖИМ БЛИЦ!", "Макс. скорость атак!")
 
 
-# ==================== СЕТЕВАЯ ДУЭЛЬ (ЛОББИ И СИНХРОНИЗАЦИЯ) ====================
+# ==================== ЛОКАЛЬНАЯ ДУЭЛЬ ПО WI-FI / ТОЧКЕ ДОСТУПА ====================
 
 func _open_duel_lobby() -> void:
 	_sfx.play_ui_click()
 	_duel.disconnect_from_server()
 	_duel_lobby_open = true
-	server_url_edit.text = _settings.duel_server_url
-	room_code_display.text = "КОД: ----"
-	join_code_edit.text = ""
-	duel_lobby_status.text = "Вставь адрес Render-сервера и создай комнату или введи код."
+	_discovered_host_ip = ""
+	found_host_btn.visible = false
+	room_code_display.text = "IP: %s" % DuelClient.get_primary_local_ip()
+	join_code_edit.text = _settings.duel_last_ip
+
+	if OS.has_feature("web"):
+		create_room_btn.disabled = true
+		join_room_btn.disabled = true
+		duel_lobby_status.text = "Локальная дуэль по Wi-Fi работает в Android-приложении и на Windows-ПК."
+	else:
+		create_room_btn.disabled = false
+		join_room_btn.disabled = false
+		duel_lobby_status.text = "Оба устройства в одном Wi-Fi (или точке доступа). Ищу открытые игры..."
+		_duel.start_lan_discovery()
+
 	_update_overlays()
 
 
 func _close_duel_lobby() -> void:
 	_sfx.play_ui_click()
+	_duel.stop_lan_discovery()
 	_duel.disconnect_from_server()
 	_duel_lobby_open = false
 	_update_overlays()
 
 
-func _save_server_url_from_ui() -> String:
-	var url: String = server_url_edit.text.strip_edges()
-	if not url.is_empty():
-		_settings.duel_server_url = url
-		_settings.save_all()
-	return _settings.duel_server_url
-
-
 func _on_create_room_pressed() -> void:
 	_sfx.play_ui_click()
-	var url: String = _save_server_url_from_ui()
-	room_code_display.text = "КОД: ..."
-	duel_lobby_status.text = "Подключение к серверу (Render может просыпаться 20-30с)..."
-	_duel.create_room(url)
+	found_host_btn.visible = false
+	room_code_display.text = "IP: ..."
+	duel_lobby_status.text = "Открываю локальную комнату..."
+	_duel.host_lan_game()
+
+
+func _on_found_host_pressed() -> void:
+	if _discovered_host_ip.is_empty():
+		return
+	join_code_edit.text = _discovered_host_ip
+	_on_join_room_pressed()
 
 
 func _on_join_room_pressed() -> void:
 	_sfx.play_ui_click()
-	var code: String = join_code_edit.text.strip_edges()
-	if code.is_empty():
-		duel_lobby_status.text = "Сначала введи 4-значный код комнаты!"
+	var ip_str: String = join_code_edit.text.strip_edges()
+	if ip_str.is_empty():
+		duel_lobby_status.text = "Введи IP-адрес с экрана хоста (или дождись автопоиска)!"
 		return
-	var url: String = _save_server_url_from_ui()
-	duel_lobby_status.text = "Вход в комнату #%s..." % code
-	_duel.join_room(url, code)
+	_settings.duel_last_ip = ip_str
+	_settings.save_all()
+	duel_lobby_status.text = "Подключение к %s..." % ip_str
+	_duel.join_lan_game(ip_str)
 
 
-func _on_duel_room_created(code: String) -> void:
+func _on_duel_host_started(local_ip: String, _port: int) -> void:
 	_sfx.play_powerup()
-	room_code_display.text = "КОД: %s" % code
-	duel_lobby_status.text = "Комната #%s готова! Скинь код другу — ждём соперника..." % code
+	room_code_display.text = "IP: %s" % local_ip
+	duel_lobby_status.text = "Ждём друга! У него игра появится сама или пусть введёт IP: %s" % local_ip
+
+
+func _on_lan_host_found(host_ip: String, _port: int) -> void:
+	if not _duel_lobby_open:
+		return
+	var is_new: bool = (_discovered_host_ip != host_ip)
+	_discovered_host_ip = host_ip
+	found_host_btn.text = "Найдена игра: %s — ВОЙТИ!" % host_ip
+	found_host_btn.visible = true
+	if join_code_edit.text.strip_edges().is_empty():
+		join_code_edit.text = host_ip
+	if is_new:
+		_sfx.play_powerup()
+		duel_lobby_status.text = "Найдена комната в Wi-Fi (%s)! Нажми зелёную кнопку выше." % host_ip
 
 
 func _on_duel_error(message: String) -> void:
-	room_code_display.text = "КОД: ----"
 	duel_lobby_status.text = "Ошибка: %s" % message
+	if _duel_lobby_open and not OS.has_feature("web"):
+		_duel.start_lan_discovery()
 
 
 func _on_duel_started(match_seed: int, _is_host: bool, code: String) -> void:
@@ -1619,7 +1649,7 @@ func _update_duel_top_bar() -> void:
 	elif _has_shield:
 		extra = " [ЩИТ]"
 	duel_self_label.text = "ТЫ: %d (%s) Х:%d%s" % [_score, combo_s, _moves_left_for_coin, extra]
-	duel_room_label.text = "ДУЭЛЬ #%s" % _duel_room_code
+	duel_room_label.text = "ДУЭЛЬ WI-FI"
 
 	duel_opp_label.text = "СОПЕРНИК: %d (x%d)" % [_opponent_score, _opponent_combo]
 	duel_opp_status_label.text = "ЖИВ" if _opponent_alive else "ВЫБЫЛ"

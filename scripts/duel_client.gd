@@ -1,129 +1,189 @@
 class_name DuelClient
 extends Node
 
-## WebSocket-клиент для сетевых дуэлей через наш Render.com relay-сервер.
-## Работает одинаково в Windows .exe и в браузерной HTML5-сборке (itch.io).
+## Локальный сетевой модуль для дуэлей по Wi-Fi / точке доступа телефона (LAN).
+## Один игрок выступает Хостом (встроенный TCP + WebSocket сервер внутри игры),
+## второй подключается автоматически через UDP-поиск или по IP-адресу хоста.
 
-signal room_created(code: String)
-signal duel_started(match_seed: int, is_host: bool, code: String)
+signal host_started(local_ip: String, port: int)
+signal lan_host_found(host_ip: String, port: int)
+signal duel_started(match_seed: int, is_host: bool, label: String)
 signal opponent_state_received(state: Dictionary)
 signal opponent_died(opp_score: int, reason: String)
 signal opponent_rematch_ready()
 signal opponent_left()
 signal error_occurred(message: String)
 
-const CONNECT_TIMEOUT_SEC: float = 45.0
+const DEFAULT_PORT: int = 8765
+const DISCOVERY_PORT: int = 8766
+const DISCOVERY_MAGIC: String = "INTEGRA_LAN_DUEL_V1"
+const CONNECT_TIMEOUT_SEC: float = 10.0
+const BEACON_INTERVAL_SEC: float = 0.75
 
-var _socket: WebSocketPeer
-var _was_open: bool = false
-var _pending_payload: Dictionary = {}
+enum NetRole {
+	NONE,
+	HOST,
+	GUEST,
+}
+
+var _role: NetRole = NetRole.NONE
+var _tcp_server: TCPServer
+var _pending_tcp: StreamPeerTCP
+var _peer: WebSocketPeer
+var _peer_connected: bool = false
 var _connect_elapsed: float = 0.0
-var _active: bool = false
+
+var _host_rematch_ready: bool = false
+var _guest_rematch_ready: bool = false
+var _match_active: bool = false
+
+var _beacon_udp: PacketPeerUDP
+var _beacon_timer: float = 0.0
+var _broadcast_targets: PackedStringArray = PackedStringArray()
+
+var _scan_udp: PacketPeerUDP
+var _scanning: bool = false
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	_rng.randomize()
+
+
+func _exit_tree() -> void:
+	disconnect_from_server()
+	stop_lan_discovery()
 
 
 func _process(delta: float) -> void:
-	if not _active or _socket == null:
+	if _scanning:
+		_poll_lan_discovery()
+
+	match _role:
+		NetRole.HOST:
+			_process_host(delta)
+		NetRole.GUEST:
+			_process_guest(delta)
+		NetRole.NONE:
+			pass
+
+
+# ==================== ХОСТ (СЕРВЕР ВНУТРИ ИГРЫ) ====================
+
+func host_lan_game(port: int = DEFAULT_PORT) -> void:
+	disconnect_from_server()
+	stop_lan_discovery()
+
+	_tcp_server = TCPServer.new()
+	var err: Error = _tcp_server.listen(port, "*")
+	if err != OK:
+		_tcp_server = null
+		error_occurred.emit("Не удалось открыть порт %d. Возможно, уже занят." % port)
 		return
 
-	_socket.poll()
-	var state: WebSocketPeer.State = _socket.get_ready_state()
+	_role = NetRole.HOST
+	_peer = null
+	_pending_tcp = null
+	_peer_connected = false
+	_match_active = false
+	_host_rematch_ready = false
+	_guest_rematch_ready = false
+
+	_setup_beacon(port)
+	var best_ip: String = get_primary_local_ip()
+	host_started.emit(best_ip, port)
+
+
+func _setup_beacon(port: int) -> void:
+	_stop_beacon()
+	_beacon_udp = PacketPeerUDP.new()
+	_beacon_udp.set_broadcast_enabled(true)
+	_broadcast_targets = _collect_broadcast_targets()
+	_beacon_timer = 0.0
+	_send_beacon_now(port)
+
+
+func _stop_beacon() -> void:
+	if _beacon_udp != null:
+		_beacon_udp.close()
+		_beacon_udp = null
+	_broadcast_targets = PackedStringArray()
+
+
+func _send_beacon_now(port: int) -> void:
+	if _beacon_udp == null:
+		return
+	var payload: PackedByteArray = ("%s:%d" % [DISCOVERY_MAGIC, port]).to_utf8_buffer()
+	for target: String in _broadcast_targets:
+		_beacon_udp.set_dest_address(target, DISCOVERY_PORT)
+		_beacon_udp.put_packet(payload)
+
+
+func _process_host(delta: float) -> void:
+	# Пока соперник не подключился — рассылаем маячок в Wi-Fi и ждём TCP-подключение
+	if _peer == null and _tcp_server != null:
+		_beacon_timer += delta
+		if _beacon_timer >= BEACON_INTERVAL_SEC:
+			_beacon_timer = 0.0
+			_send_beacon_now(DEFAULT_PORT)
+
+		if _tcp_server.is_connection_available():
+			var tcp: StreamPeerTCP = _tcp_server.take_connection()
+			if tcp != null:
+				tcp.set_no_delay(true)
+				var ws: WebSocketPeer = WebSocketPeer.new()
+				var err: Error = ws.accept_stream(tcp)
+				if err == OK:
+					_pending_tcp = tcp
+					_peer = ws
+					_peer_connected = false
+				else:
+					tcp.disconnect_from_host()
+
+	if _peer == null:
+		return
+
+	_peer.poll()
+	var state: WebSocketPeer.State = _peer.get_ready_state()
 
 	match state:
-		WebSocketPeer.STATE_CONNECTING:
-			_connect_elapsed += delta
-			if _connect_elapsed >= CONNECT_TIMEOUT_SEC:
-				disconnect_from_server()
-				error_occurred.emit("Сервер не ответил. Проверь адрес!")
 		WebSocketPeer.STATE_OPEN:
-			if not _was_open:
-				_was_open = true
-				if not _pending_payload.is_empty():
-					_send_raw(_pending_payload)
-					_pending_payload.clear()
-			while _socket.get_available_packet_count() > 0:
-				var pkt: PackedByteArray = _socket.get_packet()
-				_handle_message(pkt.get_string_from_utf8())
+			if not _peer_connected:
+				_peer_connected = true
+				_stop_beacon()
+				_start_match_as_host()
+			while _peer.get_available_packet_count() > 0:
+				var pkt: PackedByteArray = _peer.get_packet()
+				_handle_host_message(pkt.get_string_from_utf8())
 		WebSocketPeer.STATE_CLOSED:
-			var was_connected: bool = _was_open
-			_active = false
-			_was_open = false
-			_socket = null
-			if was_connected:
+			var was_conn: bool = _peer_connected
+			_peer = null
+			_pending_tcp = null
+			_peer_connected = false
+			_match_active = false
+			if was_conn:
 				opponent_left.emit()
-			else:
-				error_occurred.emit("Не удалось подключиться к серверу.")
+				# Возобновляем маячок, если хост остался ждать
+				if _tcp_server != null:
+					_setup_beacon(DEFAULT_PORT)
 
 
-static func normalize_url(raw_url: String) -> String:
-	var url: String = raw_url.strip_edges()
-	if url.begins_with("https://"):
-		url = "wss://" + url.substr(8)
-	elif url.begins_with("http://"):
-		url = "ws://" + url.substr(7)
-	elif not url.begins_with("ws://") and not url.begins_with("wss://"):
-		url = "wss://" + url
-	while url.ends_with("/"):
-		url = url.substr(0, url.length() - 1)
-	return url
+func _start_match_as_host() -> void:
+	_host_rematch_ready = false
+	_guest_rematch_ready = false
+	_match_active = true
+	var match_seed: int = _rng.randi_range(1, 2147483640)
+	var label: String = get_primary_local_ip()
+	_send_raw({
+		"type": "start",
+		"seed": match_seed,
+		"role": "guest",
+		"label": label,
+	})
+	duel_started.emit(match_seed, true, label)
 
 
-func create_room(server_url: String) -> void:
-	_connect_and_send(server_url, {"type": "create"})
-
-
-func join_room(server_url: String, code: String) -> void:
-	_connect_and_send(server_url, {"type": "join", "code": code.strip_edges()})
-
-
-func send_state(snapshot: Dictionary) -> void:
-	if _socket == null or not _was_open:
-		return
-	_send_raw({"type": "state", "data": snapshot})
-
-
-func send_dead(score: int, reason: String) -> void:
-	if _socket == null or not _was_open:
-		return
-	_send_raw({"type": "dead", "score": score, "reason": reason})
-
-
-func send_rematch() -> void:
-	if _socket == null or not _was_open:
-		return
-	_send_raw({"type": "rematch"})
-
-
-func disconnect_from_server() -> void:
-	_active = false
-	_was_open = false
-	_pending_payload.clear()
-	if _socket != null:
-		_socket.close()
-		_socket = null
-
-
-func _connect_and_send(server_url: String, payload: Dictionary) -> void:
-	disconnect_from_server()
-	var url: String = normalize_url(server_url)
-	_socket = WebSocketPeer.new()
-	var err: Error = _socket.connect_to_url(url)
-	if err != OK:
-		_socket = null
-		error_occurred.emit("Некорректный адрес сервера.")
-		return
-
-	_pending_payload = payload
-	_connect_elapsed = 0.0
-	_active = true
-
-
-func _send_raw(payload: Dictionary) -> void:
-	if _socket == null:
-		return
-	_socket.send_text(JSON.stringify(payload))
-
-
-func _handle_message(text: String) -> void:
+func _handle_host_message(text: String) -> void:
 	var parsed: Variant = JSON.parse_string(text)
 	if not (parsed is Dictionary):
 		return
@@ -131,13 +191,87 @@ func _handle_message(text: String) -> void:
 	var msg_type: String = String(msg.get("type", ""))
 
 	match msg_type:
-		"created":
-			room_created.emit(String(msg.get("code", "")))
+		"state":
+			var data: Variant = msg.get("data", {})
+			if data is Dictionary:
+				opponent_state_received.emit(data as Dictionary)
+		"dead":
+			opponent_died.emit(int(msg.get("score", 0)), String(msg.get("reason", "")))
+		"rematch":
+			_guest_rematch_ready = true
+			opponent_rematch_ready.emit()
+			if _host_rematch_ready and _guest_rematch_ready:
+				_start_match_as_host()
+
+
+# ==================== ГОСТЬ (ПОДКЛЮЧЕНИЕ ПО IP) ====================
+
+func join_lan_game(raw_address: String) -> void:
+	disconnect_from_server()
+	stop_lan_discovery()
+
+	var url: String = normalize_lan_url(raw_address)
+	if url.is_empty():
+		error_occurred.emit("Введи IP-адрес хоста (например 192.168.43.1).")
+		return
+
+	_peer = WebSocketPeer.new()
+	var err: Error = _peer.connect_to_url(url)
+	if err != OK:
+		_peer = null
+		error_occurred.emit("Некорректный IP-адрес хоста.")
+		return
+
+	_role = NetRole.GUEST
+	_peer_connected = false
+	_connect_elapsed = 0.0
+	_match_active = false
+
+
+func _process_guest(delta: float) -> void:
+	if _peer == null:
+		return
+
+	_peer.poll()
+	var state: WebSocketPeer.State = _peer.get_ready_state()
+
+	match state:
+		WebSocketPeer.STATE_CONNECTING:
+			_connect_elapsed += delta
+			if _connect_elapsed >= CONNECT_TIMEOUT_SEC:
+				disconnect_from_server()
+				error_occurred.emit("Хост не ответил. Проверь Wi-Fi и IP-адрес.")
+		WebSocketPeer.STATE_OPEN:
+			if not _peer_connected:
+				_peer_connected = true
+			while _peer.get_available_packet_count() > 0:
+				var pkt: PackedByteArray = _peer.get_packet()
+				_handle_guest_message(pkt.get_string_from_utf8())
+		WebSocketPeer.STATE_CLOSED:
+			var was_conn: bool = _peer_connected
+			_role = NetRole.NONE
+			_peer_connected = false
+			_peer = null
+			_match_active = false
+			if was_conn:
+				opponent_left.emit()
+			else:
+				error_occurred.emit("Не удалось подключиться к хосту.")
+
+
+func _handle_guest_message(text: String) -> void:
+	var parsed: Variant = JSON.parse_string(text)
+	if not (parsed is Dictionary):
+		return
+	var msg: Dictionary = parsed as Dictionary
+	var msg_type: String = String(msg.get("type", ""))
+
+	match msg_type:
 		"start":
+			_match_active = true
 			var seed_val: int = int(msg.get("seed", 1))
-			var is_host: bool = String(msg.get("role", "")) == "host"
-			var code: String = String(msg.get("code", ""))
-			duel_started.emit(seed_val, is_host, code)
+			var label: String = String(msg.get("label", "LAN"))
+			duel_started.emit(seed_val, false, label)
 		"state":
 			var data: Variant = msg.get("data", {})
 			if data is Dictionary:
@@ -146,7 +280,144 @@ func _handle_message(text: String) -> void:
 			opponent_died.emit(int(msg.get("score", 0)), String(msg.get("reason", "")))
 		"opponent_rematch":
 			opponent_rematch_ready.emit()
-		"opponent_left":
-			opponent_left.emit()
-		"error":
-			error_occurred.emit(String(msg.get("message", "Ошибка сервера")))
+
+
+# ==================== АВТОПОИСК КОМНАТ В WI-FI (UDP) ====================
+
+func start_lan_discovery() -> void:
+	stop_lan_discovery()
+	_scan_udp = PacketPeerUDP.new()
+	var err: Error = _scan_udp.bind(DISCOVERY_PORT, "*")
+	if err != OK:
+		_scan_udp = null
+		_scanning = false
+		return
+	_scanning = true
+
+
+func stop_lan_discovery() -> void:
+	_scanning = false
+	if _scan_udp != null:
+		_scan_udp.close()
+		_scan_udp = null
+
+
+func _poll_lan_discovery() -> void:
+	if _scan_udp == null:
+		return
+	while _scan_udp.get_available_packet_count() > 0:
+		var pkt: PackedByteArray = _scan_udp.get_packet()
+		var sender_ip: String = _scan_udp.get_packet_ip()
+		var msg: String = pkt.get_string_from_utf8().strip_edges()
+		if msg.begins_with(DISCOVERY_MAGIC + ":"):
+			var port_str: String = msg.substr(DISCOVERY_MAGIC.length() + 1)
+			var port: int = int(port_str) if port_str.is_valid_int() else DEFAULT_PORT
+			if not sender_ip.is_empty():
+				lan_host_found.emit(sender_ip, port)
+
+
+# ==================== ОТПРАВКА СОБЫТИЙ ДУЭЛИ ====================
+
+func send_state(snapshot: Dictionary) -> void:
+	if _peer == null or not _peer_connected:
+		return
+	_send_raw({"type": "state", "data": snapshot})
+
+
+func send_dead(score: int, reason: String) -> void:
+	if _peer == null or not _peer_connected:
+		return
+	if _role == NetRole.HOST:
+		_send_raw({"type": "opponent_dead", "score": score, "reason": reason})
+	else:
+		_send_raw({"type": "dead", "score": score, "reason": reason})
+
+
+func send_rematch() -> void:
+	if _peer == null or not _peer_connected:
+		return
+	if _role == NetRole.HOST:
+		_host_rematch_ready = true
+		_send_raw({"type": "opponent_rematch"})
+		if _host_rematch_ready and _guest_rematch_ready:
+			_start_match_as_host()
+	else:
+		_send_raw({"type": "rematch"})
+
+
+func disconnect_from_server() -> void:
+	_stop_beacon()
+	_role = NetRole.NONE
+	_peer_connected = false
+	_match_active = false
+	_host_rematch_ready = false
+	_guest_rematch_ready = false
+	if _peer != null:
+		_peer.close()
+		_peer = null
+	if _pending_tcp != null:
+		_pending_tcp.disconnect_from_host()
+		_pending_tcp = null
+	if _tcp_server != null:
+		_tcp_server.stop()
+		_tcp_server = null
+
+
+func _send_raw(payload: Dictionary) -> void:
+	if _peer == null or not _peer_connected:
+		return
+	_peer.send_text(JSON.stringify(payload))
+
+
+# ==================== ПОМОЩНИКИ IP / URL ====================
+
+static func normalize_lan_url(raw_input: String) -> String:
+	var s: String = raw_input.strip_edges()
+	if s.is_empty():
+		return ""
+	if s.begins_with("ws://") or s.begins_with("wss://"):
+		return s
+	if s.begins_with("http://"):
+		return "ws://" + s.substr(7)
+	if s.begins_with("https://"):
+		return "wss://" + s.substr(8)
+	if s.contains(":"):
+		return "ws://" + s
+	return "ws://%s:%d" % [s, DEFAULT_PORT]
+
+
+static func get_local_ipv4_addresses() -> PackedStringArray:
+	var result: PackedStringArray = PackedStringArray()
+	for addr: String in IP.get_local_addresses():
+		if addr.contains(":"):
+			continue
+		if addr.begins_with("127.") or addr.begins_with("169.254.") or addr == "0.0.0.0":
+			continue
+		if not result.has(addr):
+			result.append(addr)
+	return result
+
+
+static func get_primary_local_ip() -> String:
+	var addrs: PackedStringArray = get_local_ipv4_addresses()
+	# Предпочитаем стандартные подсети Wi-Fi / мобильной точки доступа (192.168.*, 10.*, 172.*)
+	for addr: String in addrs:
+		if addr.begins_with("192.168."):
+			return addr
+	for addr: String in addrs:
+		if addr.begins_with("10.") or addr.begins_with("172."):
+			return addr
+	if not addrs.is_empty():
+		return addrs[0]
+	return "127.0.0.1"
+
+
+static func _collect_broadcast_targets() -> PackedStringArray:
+	var targets: PackedStringArray = PackedStringArray(["255.255.255.255"])
+	for addr: String in get_local_ipv4_addresses():
+		var parts: PackedStringArray = addr.split(".")
+		if parts.size() == 4:
+			var sub_bc: String = "%s.%s.%s.255" % [parts[0], parts[1], parts[2]]
+			if not targets.has(sub_bc):
+				targets.append(sub_bc)
+	return targets

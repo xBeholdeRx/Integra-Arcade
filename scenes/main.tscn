@@ -487,7 +487,7 @@ size_flags_horizontal = 3
 focus_mode = 0
 theme_override_colors/font_color = Color(0.42, 0.86, 1, 1)
 theme_override_font_sizes/font_size = 8
-text = "Дуэль (Сеть)"
+text = "Дуэль (Wi-Fi)"
 
 [node name="InfoButtonsRow" type="HBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
@@ -1060,73 +1060,68 @@ theme_override_constants/separation = 11
 [node name="DuelLobbyTitle" type="Label" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.42, 0.86, 1, 1)
-theme_override_font_sizes/font_size = 11
-text = "СЕТЕВАЯ ДУЭЛЬ (ВЫЖИВАНИЕ)"
+theme_override_font_sizes/font_size = 10
+text = "ДУЭЛЬ ПО WI-FI / ТОЧКЕ ДОСТУПА"
 horizontal_alignment = 1
-
-[node name="ServerRow" type="HBoxContainer" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="ServerLbl" type="Label" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/ServerRow"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 8
-text = "Сервер:"
-
-[node name="ServerUrlEdit" type="LineEdit" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/ServerRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 8
-text = "ws://127.0.0.1:8765"
-placeholder_text = "wss://integra-duel.onrender.com"
 
 [node name="HostRow" type="HBoxContainer" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="CreateRoomBtn" type="Button" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow"]
+custom_minimum_size = Vector2(0, 30)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
 theme_override_font_sizes/font_size = 8
-text = "Создать комнату"
+text = "Создать игру (Хост)"
 
 [node name="RoomCodeDisplay" type="Label" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(1, 0.84, 0.28, 1)
-theme_override_font_sizes/font_size = 12
-text = "КОД: ----"
+theme_override_font_sizes/font_size = 10
+text = "IP: ---"
 horizontal_alignment = 1
+
+[node name="FoundHostBtn" type="Button" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
+visible = false
+custom_minimum_size = Vector2(0, 30)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.35, 0.96, 0.56, 1)
+theme_override_font_sizes/font_size = 8
+text = "Найдена игра: 192.168.43.1 — ВОЙТИ!"
 
 [node name="JoinRow" type="HBoxContainer" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 8
 
 [node name="JoinLbl" type="Label" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 8
-text = "Код:"
+text = "IP хоста:"
 
 [node name="JoinCodeEdit" type="LineEdit" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow"]
-custom_minimum_size = Vector2(120, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 9
-placeholder_text = "1234"
-max_length = 6
-
-[node name="JoinRoomBtn" type="Button" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow"]
+custom_minimum_size = Vector2(180, 28)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 8
+placeholder_text = "192.168.43.1"
+max_length = 32
+
+[node name="JoinRoomBtn" type="Button" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow"]
+custom_minimum_size = Vector2(130, 28)
+layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 8
-text = "Войти в дуэль"
+text = "Подключиться"
 
 [node name="DuelLobbyStatus" type="Label" parent="DuelLobbyOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.84, 0.82, 0.92, 1)
 theme_override_font_sizes/font_size = 7
-text = "Вставь адрес Render-сервера и создай комнату или введи код."
+text = "Подключитесь к одному Wi-Fi или точке доступа телефона."
 horizontal_alignment = 1
 autowrap_mode = 3
 
