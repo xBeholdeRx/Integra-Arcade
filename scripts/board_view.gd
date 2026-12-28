@@ -9,29 +9,29 @@ signal cell_clicked(cell: Vector2i)
 const MAX_ARENA_PIXELS: int = 320
 const TILE_SIZE: int = 32
 
-const COLOR_VOID_BG: Color = Color(0.16, 0.10, 0.075, 0.90)
-const COLOR_ALTAR_SHADOW: Color = Color(0.08, 0.04, 0.025, 0.72)
-const COLOR_ALTAR_OUTER: Color = Color(0.29, 0.17, 0.11, 1.0)
-const COLOR_ALTAR_BEVEL: Color = Color(0.58, 0.38, 0.23, 1.0)
-const COLOR_ALTAR_GOLD: Color = Color(0.88, 0.67, 0.28, 1.0)
-const COLOR_ALTAR_INNER: Color = Color(0.14, 0.08, 0.05, 1.0)
+const COLOR_VOID_BG: Color = Color(0.06, 0.065, 0.09, 0.92)
+const COLOR_ALTAR_SHADOW: Color = Color(0.015, 0.018, 0.028, 0.82)
+const COLOR_ALTAR_OUTER: Color = Color(0.11, 0.12, 0.16, 1.0)
+const COLOR_ALTAR_BEVEL: Color = Color(0.35, 0.38, 0.46, 1.0)
+const COLOR_ALTAR_GOLD: Color = Color(0.74, 0.70, 0.58, 1.0)
+const COLOR_ALTAR_INNER: Color = Color(0.045, 0.05, 0.07, 1.0)
 
-const COLOR_MOVE_BRACKET: Color = Color(0.10, 0.56, 0.42, 0.98)
-const COLOR_MOVE_FILL: Color = Color(0.14, 0.66, 0.50, 0.20)
-const COLOR_MOVE_DANGER: Color = Color(0.92, 0.34, 0.12, 0.98)
-const COLOR_COIN_TARGET_BRACKET: Color = Color(0.98, 0.78, 0.16, 1.0)
-const COLOR_COIN_TARGET_FILL: Color = Color(1.0, 0.82, 0.24, 0.26)
+const COLOR_MOVE_BRACKET: Color = Color(0.36, 0.90, 0.80, 0.95)
+const COLOR_MOVE_FILL: Color = Color(0.24, 0.78, 0.68, 0.16)
+const COLOR_MOVE_DANGER: Color = Color(1.0, 0.52, 0.24, 0.98)
+const COLOR_COIN_TARGET_BRACKET: Color = Color(0.98, 0.84, 0.34, 1.0)
+const COLOR_COIN_TARGET_FILL: Color = Color(0.98, 0.82, 0.28, 0.22)
 
-const COLOR_WARNING_BG: Color = Color(0.86, 0.12, 0.18, 0.26)
-const COLOR_WARNING_CHARGE: Color = Color(0.94, 0.16, 0.22, 0.48)
-const COLOR_WARNING_BORDER: Color = Color(0.98, 0.26, 0.28, 0.98)
-const COLOR_STRIKE_FILL: Color = Color(0.96, 0.20, 0.20, 0.88)
-const COLOR_STRIKE_MID: Color = Color(1.0, 0.58, 0.22, 0.90)
-const COLOR_STRIKE_CORE: Color = Color(1.0, 0.96, 0.82, 0.96)
-const COLOR_HOVER_BORDER: Color = Color(0.98, 0.78, 0.22, 0.95)
-const COLOR_CAST_SHADOW: Color = Color(0.14, 0.08, 0.05, 0.34)
-const COLOR_BANNER_BG: Color = Color(0.17, 0.10, 0.07, 0.95)
-const COLOR_BANNER_ACCENT: Color = Color(0.98, 0.78, 0.28, 1.0)
+const COLOR_WARNING_BG: Color = Color(0.84, 0.10, 0.16, 0.26)
+const COLOR_WARNING_CHARGE: Color = Color(0.94, 0.14, 0.20, 0.46)
+const COLOR_WARNING_BORDER: Color = Color(1.0, 0.28, 0.32, 0.98)
+const COLOR_STRIKE_FILL: Color = Color(0.96, 0.18, 0.22, 0.88)
+const COLOR_STRIKE_MID: Color = Color(1.0, 0.50, 0.24, 0.90)
+const COLOR_STRIKE_CORE: Color = Color(1.0, 0.94, 0.86, 0.96)
+const COLOR_HOVER_BORDER: Color = Color(0.92, 0.86, 0.66, 0.95)
+const COLOR_CAST_SHADOW: Color = Color(0.02, 0.022, 0.035, 0.46)
+const COLOR_BANNER_BG: Color = Color(0.07, 0.078, 0.105, 0.96)
+const COLOR_BANNER_ACCENT: Color = Color(0.92, 0.84, 0.62, 1.0)
 
 var _tex_tiles_light: Array[Texture2D] = []
 var _tex_tiles_dark: Array[Texture2D] = []
@@ -859,11 +859,11 @@ func _draw_corner_brackets(tile_pos: Vector2, inset: float, length: float, color
 
 
 func _draw_corner_brazier(center: Vector2, _seed_offset: float) -> void:
-	# Декоративные латунные уголки-заклепки деревянной шахматной доски
-	draw_rect(Rect2(center.x - 4.0, center.y - 4.0, 8.0, 8.0), Color(0.12, 0.07, 0.045, 1.0), true)
-	draw_rect(Rect2(center.x - 3.0, center.y - 3.0, 6.0, 6.0), Color(0.76, 0.56, 0.24, 1.0), true)
-	draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 4.0, 4.0), Color(0.96, 0.80, 0.42, 1.0), true)
-	draw_rect(Rect2(center.x - 1.0, center.y - 1.0, 2.0, 2.0), Color(1.0, 0.94, 0.72, 1.0), true)
+	# Кованые стальные уголки-заклепки мрачной каменной доски
+	draw_rect(Rect2(center.x - 4.0, center.y - 4.0, 8.0, 8.0), Color(0.04, 0.045, 0.065, 1.0), true)
+	draw_rect(Rect2(center.x - 3.0, center.y - 3.0, 6.0, 6.0), Color(0.32, 0.35, 0.43, 1.0), true)
+	draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 4.0, 4.0), Color(0.56, 0.60, 0.70, 1.0), true)
+	draw_rect(Rect2(center.x - 1.0, center.y - 1.0, 2.0, 2.0), Color(0.84, 0.86, 0.92, 1.0), true)
 
 
 func _draw_wave_chevron(center: Vector2, dir: Vector2i, col: Color) -> void:
