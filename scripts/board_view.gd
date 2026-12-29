@@ -62,6 +62,8 @@ var _artifact: ArtifactData
 var _has_shield: bool = false
 var _slow_active: bool = false
 var _teleport_targeting: bool = false
+var _fire_curse_active: bool = false
+var _current_skin: String = "classic"
 var _warning_cells: Array[Vector2i] = []
 var _warning_progress: float = 0.0
 var _echo_preview_cells: Array[Vector2i] = []
@@ -70,10 +72,16 @@ var _phantom_cell: Vector2i = Vector2i(-1, -1)
 var _phantom_type: PhantomEnemy.EnemyType = PhantomEnemy.EnemyType.ROOK
 var _phantom_attack_cells: Array[Vector2i] = []
 var _phantom_progress: float = 0.0
+var _phantom_hp: int = 1
+var _phantom_max_hp: int = 1
 var _phantom_dash_offset: Vector2 = Vector2.ZERO
 var _phantom_tween: Tween
 var _phantom_afterimages: Array[Dictionary] = []
 var _shards: Array[Dictionary] = []
+var _crumbs: Array[Dictionary] = []
+var _crumb_accum: float = 0.0
+var _wall_drop_timer: float = 0.0
+const WALL_DROP_DURATION: float = 0.34
 var _wave_path_cells: Array[Vector2i] = []
 var _wave_next_cells: Array[Vector2i] = []
 var _wave_burning_cells: Array[Vector2i] = []
@@ -191,12 +199,46 @@ func _load_assets() -> void:
 	_tex_artifacts[ArtifactData.ArtifactType.HOURGLASS] = load("res://assets/sprites/artifact_hourglass.png") as Texture2D
 	_tex_artifacts[ArtifactData.ArtifactType.QUEEN_CROWN] = load("res://assets/sprites/artifact_crown.png") as Texture2D
 	_tex_artifacts[ArtifactData.ArtifactType.TELEPORT] = load("res://assets/sprites/artifact_teleport.png") as Texture2D
+	if ResourceLoader.exists("res://assets/sprites/artifact_fire.png"):
+		_tex_artifacts[ArtifactData.ArtifactType.FIRE_CURSE] = load("res://assets/sprites/artifact_fire.png") as Texture2D
 
 	_tex_enemies[PhantomEnemy.EnemyType.ROOK] = load("res://assets/sprites/enemy_rook.png") as Texture2D
 	_tex_enemies[PhantomEnemy.EnemyType.BISHOP] = load("res://assets/sprites/enemy_bishop.png") as Texture2D
 	_tex_enemies[PhantomEnemy.EnemyType.KNIGHT] = load("res://assets/sprites/enemy_knight.png") as Texture2D
 	_tex_enemies[PhantomEnemy.EnemyType.PAWN] = load("res://assets/sprites/enemy_pawn.png") as Texture2D
 	_tex_enemies[PhantomEnemy.EnemyType.QUEEN] = load("res://assets/sprites/enemy_queen.png") as Texture2D
+	if ResourceLoader.exists("res://assets/sprites/enemy_king.png"):
+		_tex_enemies[PhantomEnemy.EnemyType.KING] = load("res://assets/sprites/enemy_king.png") as Texture2D
+
+
+func set_player_skin(skin_id: String) -> void:
+	_current_skin = skin_id
+	var piece_files: Dictionary = {
+		ChessRules.PieceType.ROOK: "piece_rook.png",
+		ChessRules.PieceType.BISHOP: "piece_bishop.png",
+		ChessRules.PieceType.KNIGHT: "piece_knight.png",
+		ChessRules.PieceType.QUEEN: "piece_queen.png",
+	}
+	for pt: ChessRules.PieceType in piece_files.keys():
+		var fname: String = String(piece_files[pt])
+		var path: String = "res://assets/sprites/" + fname if skin_id == "classic" else "res://assets/sprites/skins/%s/%s" % [skin_id, fname]
+		if ResourceLoader.exists(path):
+			_tex_pieces[pt] = load(path) as Texture2D
+		else:
+			_tex_pieces[pt] = load("res://assets/sprites/" + fname) as Texture2D
+	_redraw_all()
+
+
+func set_fire_curse_active(active: bool) -> void:
+	_fire_curse_active = active
+	_redraw_all()
+
+
+func trigger_wall_drop_anim() -> void:
+	_wall_drop_timer = WALL_DROP_DURATION
+	for wc: Vector2i in _wall_cells:
+		spawn_sparks(wc, Color(0.58, 0.62, 0.72, 1.0), 4)
+	_redraw_all()
 
 	if ResourceLoader.exists("res://assets/fonts/PixCyrillic.ttf"):
 		_pixel_font = load("res://assets/fonts/PixCyrillic.ttf") as Font
@@ -287,6 +329,40 @@ func _process(delta: float) -> void:
 
 	if _banner_time > 0.0:
 		_banner_time = maxf(_banner_time - delta, 0.0)
+
+	if _wall_drop_timer > 0.0:
+		_wall_drop_timer = maxf(_wall_drop_timer - delta, 0.0)
+
+	if _is_runner and not _is_game_over:
+		var rate: float = lerpf(6.0, 22.0, _runner_cliff_progress)
+		_crumb_accum += delta * rate
+		while _crumb_accum >= 1.0:
+			_crumb_accum -= 1.0
+			var rx: float = _board_offset.x + _shake_rng.randf_range(3.0, float(_board_pixel_size) - 3.0)
+			var ry: float = _board_offset.y + float(_board_pixel_size) - _shake_rng.randf_range(1.0, 6.0)
+			var life: float = _shake_rng.randf_range(0.35, 0.72)
+			var is_ember: bool = _shake_rng.randf() < 0.22
+			_crumbs.append({
+				"pos": Vector2(rx, ry),
+				"vel": Vector2(_shake_rng.randf_range(-16.0, 16.0), _shake_rng.randf_range(12.0, 34.0)),
+				"size": 2.0 if _shake_rng.randf() < 0.65 else 3.0,
+				"color": Color(0.88, 0.28, 0.22, 1.0) if is_ember else Color(0.32, 0.36, 0.44, 1.0),
+				"life": life,
+				"max_life": life,
+			})
+
+	if not _crumbs.is_empty():
+		var ci: int = _crumbs.size() - 1
+		while ci >= 0:
+			var cr: Dictionary = _crumbs[ci]
+			cr["life"] = float(cr["life"]) - delta
+			var cvel: Vector2 = cr["vel"] as Vector2
+			cvel.y += 125.0 * delta
+			cr["vel"] = cvel
+			cr["pos"] = (cr["pos"] as Vector2) + cvel * delta
+			if float(cr["life"]) <= 0.0:
+				_crumbs.remove_at(ci)
+			ci -= 1
 
 	# На ПК при плавном скролле «Забега» обновляем подсветку клетки под неподвижным курсором
 	if _is_runner and _is_interactive and not _is_game_over and (Time.get_ticks_msec() - _last_touch_ms >= 500):
@@ -431,7 +507,9 @@ func set_phantom_visuals(
 	cell: Vector2i,
 	enemy_type: PhantomEnemy.EnemyType,
 	attack_cells: Array[Vector2i],
-	progress: float
+	progress: float,
+	hp: int = 1,
+	max_hp: int = 1
 ) -> void:
 	var was_active: bool = _phantom_active
 	var prev_cell: Vector2i = _phantom_cell
@@ -442,6 +520,8 @@ func set_phantom_visuals(
 	_phantom_type = enemy_type
 	_phantom_attack_cells = attack_cells.duplicate()
 	_phantom_progress = clampf(progress, 0.0, 1.0)
+	_phantom_hp = hp
+	_phantom_max_hp = maxi(max_hp, 1)
 
 	if not active:
 		if _phantom_tween != null and _phantom_tween.is_running():
@@ -568,6 +648,7 @@ func clear_popups() -> void:
 	_popups.clear()
 	_sparks.clear()
 	_shards.clear()
+	_crumbs.clear()
 	_afterimages.clear()
 	_phantom_afterimages.clear()
 	_shake_time = 0.0
@@ -730,8 +811,15 @@ func _draw() -> void:
 
 	_draw_stone_border_frame(bx, by, bs)
 
-	# Внутренняя тонкая руническая окантовка (меняет цвет при Замедлении / Телепорте)
-	var trim_col: Color = Color(0.78, 0.42, 1.0, 1.0) if _teleport_targeting else (Color(0.28, 0.90, 0.84, 1.0) if _slow_active else Color("#7a725c"))
+	# Внутренняя тонкая руническая окантовка (меняет цвет при Проклятии Огня / Замедлении / Телепорте)
+	var trim_col: Color = Color("#7a725c")
+	if _teleport_targeting:
+		trim_col = Color(0.78, 0.42, 1.0, 1.0)
+	elif _fire_curse_active:
+		var fp: float = 0.72 + 0.28 * sin(_anim_time * 16.0)
+		trim_col = Color(1.0, 0.34 * fp, 0.14, 1.0)
+	elif _slow_active:
+		trim_col = Color(0.28, 0.90, 0.84, 1.0)
 	draw_rect(Rect2(bx - 3.0, by - 3.0, bs + 6.0, bs + 6.0), Color("#101218"), true)
 	draw_rect(Rect2(bx - 2.0, by - 2.0, bs + 4.0, bs + 4.0), trim_col, false, 1.0)
 	draw_rect(Rect2(bx - 1.0, by - 1.0, bs + 2.0, bs + 2.0), Color("#0b0d12"), true)
@@ -903,7 +991,12 @@ func _on_world_drawer_draw() -> void:
 			var wpos: Vector2 = _cell_to_board_pos(wall_cell)
 			var w_wy: int = wall_cell.y - world_scroll_offset
 			var w_var: int = posmod(wall_cell.x * 5 + w_wy * 11, _tex_walls.size())
-			d.draw_texture_rect(_tex_walls[w_var], Rect2(wpos.x, wpos.y, float(TILE_SIZE), float(TILE_SIZE)), false)
+			var drop_y: float = 0.0
+			if _wall_drop_timer > 0.0:
+				var stagger: float = float((wall_cell.x + wall_cell.y) % 5) * 0.03
+				var local_t: float = clampf(1.0 - ((_wall_drop_timer - stagger) / maxf(WALL_DROP_DURATION - stagger, 0.05)), 0.0, 1.0)
+				drop_y = -24.0 * pow(1.0 - local_t, 2.0)
+			d.draw_texture_rect(_tex_walls[w_var], Rect2(wpos.x, wpos.y + drop_y, float(TILE_SIZE), float(TILE_SIZE)), false)
 
 	# 5. Красные рунные ловушки (пиксельный сигил + зарядка + пульсация перед ударом)
 	var inner_max: float = float(TILE_SIZE - 6)
@@ -1097,10 +1190,40 @@ func _on_world_drawer_draw() -> void:
 		var ph_bob: float = sin(_anim_time * 5.2) * 1.2
 		var ph_col: Color = PhantomEnemy.get_enemy_color(_phantom_type)
 		var aura_a: float = 0.22 + 0.14 * sin(_anim_time * 8.5)
-		d.draw_rect(Rect2(ph_top_left.x + 3.0, ph_top_left.y + 3.0, 26.0, 26.0), Color(ph_col.r, ph_col.g, ph_col.b, aura_a), true)
+		if _phantom_type == PhantomEnemy.EnemyType.KING:
+			d.draw_rect(Rect2(ph_top_left.x + 1.0, ph_top_left.y + 1.0, 30.0, 30.0), Color(0.92, 0.14, 0.24, aura_a * 1.25), true)
+			d.draw_rect(Rect2(ph_top_left.x + 1.0, ph_top_left.y + 1.0, 30.0, 30.0), Color(1.0, 0.78, 0.24, 0.75), false, 1.0)
+		else:
+			d.draw_rect(Rect2(ph_top_left.x + 3.0, ph_top_left.y + 3.0, 26.0, 26.0), Color(ph_col.r, ph_col.g, ph_col.b, aura_a), true)
 		var ph_tex: Texture2D = _tex_enemies.get(_phantom_type) as Texture2D
 		if ph_tex != null:
 			d.draw_texture_rect(ph_tex, Rect2(ph_top_left.x, ph_top_left.y + ph_bob - 1.0, float(TILE_SIZE), float(TILE_SIZE)), false)
+		# Чёрный Король: 3 полоски-сегмента HP над головой
+		if _phantom_type == PhantomEnemy.EnemyType.KING and _phantom_max_hp > 1:
+			var pip_w: float = 6.0
+			var pip_gap: float = 2.0
+			var total_w: float = float(_phantom_max_hp) * pip_w + float(_phantom_max_hp - 1) * pip_gap
+			var start_x: float = ph_visual.x - total_w * 0.5
+			var py: float = ph_top_left.y - 6.0
+			d.draw_rect(Rect2(start_x - 2.0, py - 1.0, total_w + 4.0, 5.0), Color(0.05, 0.04, 0.08, 0.94), true)
+			for idx: int in range(_phantom_max_hp):
+				var px: float = start_x + float(idx) * (pip_w + pip_gap)
+				var filled: bool = idx < _phantom_hp
+				var pcol: Color = Color(1.0, 0.28, 0.26, 1.0) if filled else Color(0.24, 0.20, 0.26, 0.85)
+				d.draw_rect(Rect2(px, py, pip_w, 3.0), pcol, true)
+				if filled:
+					d.draw_rect(Rect2(px, py, pip_w, 1.0), Color(1.0, 0.82, 0.42, 0.92), true)
+		# Чёрная Пешка в 1 шаге от превращения в Ферзя: мигающая золотая мини-корона!
+		if _phantom_type == PhantomEnemy.EnemyType.PAWN and _phantom_cell.y == 1:
+			var blink: float = 0.55 + 0.45 * sin(_anim_time * 18.0)
+			var cx: float = ph_visual.x
+			var cy: float = ph_top_left.y - 2.0 + sin(_anim_time * 10.0) * 1.2
+			var crown_c: Color = Color(1.0, 0.84, 0.22, blink)
+			d.draw_rect(Rect2(cx - 5.0, cy - 3.0, 10.0, 5.0), Color(0.08, 0.04, 0.08, 0.82 * blink), true)
+			d.draw_rect(Rect2(cx - 4.0, cy, 8.0, 2.0), crown_c, true)
+			d.draw_rect(Rect2(cx - 4.0, cy - 2.0, 2.0, 2.0), crown_c, true)
+			d.draw_rect(Rect2(cx - 1.0, cy - 3.0, 2.0, 3.0), Color(1.0, 0.96, 0.65, blink), true)
+			d.draw_rect(Rect2(cx + 2.0, cy - 2.0, 2.0, 2.0), crown_c, true)
 		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, 24.0, 3.0), Color(0.06, 0.05, 0.08, 0.92), true)
 		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, roundf(24.0 * _phantom_progress), 3.0), ph_col, true)
 
@@ -1197,6 +1320,14 @@ func _on_overlay_drawer_draw() -> void:
 	_draw_corner_brazier(ov, Vector2(bx + bs + 6.0, by - 6.0), 1.7)
 	_draw_corner_brazier(ov, Vector2(bx - 6.0, by + bs + 6.0), 3.1)
 	_draw_corner_brazier(ov, Vector2(bx + bs + 6.0, by + bs + 6.0), 4.6)
+
+	# 12б. Сыплющиеся каменные крошки с разрушающегося нижнего края «Забега»
+	for cr: Dictionary in _crumbs:
+		var cr_ratio: float = clampf(float(cr["life"]) / float(cr["max_life"]), 0.0, 1.0)
+		var cr_pos: Vector2 = cr["pos"] as Vector2
+		var cr_sz: float = float(cr["size"])
+		var cr_col: Color = cr["color"] as Color
+		ov.draw_rect(Rect2(cr_pos.x, cr_pos.y, cr_sz, cr_sz), Color(cr_col.r, cr_col.g, cr_col.b, cr_ratio), true)
 
 	# 14. Всплывающие очки
 	var font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font

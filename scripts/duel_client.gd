@@ -6,12 +6,13 @@ extends Node
 ## второй подключается автоматически через UDP-поиск или по IP-адресу хоста.
 
 signal host_started(local_ip: String, port: int)
-signal lan_host_found(host_ip: String, port: int, mode: String)
-signal duel_started(match_seed: int, is_host: bool, label: String, mode: String)
+signal lan_host_found(host_ip: String, port: int, mode: String, curses: bool)
+signal duel_started(match_seed: int, is_host: bool, label: String, mode: String, curses: bool)
 signal opponent_state_received(state: Dictionary)
 signal opponent_died(opp_score: int, reason: String)
 signal opponent_rematch_ready()
 signal opponent_left()
+signal duel_event_received(event_type: String, payload: Dictionary)
 signal error_occurred(message: String)
 
 const DEFAULT_PORT: int = 8765
@@ -32,6 +33,7 @@ enum NetRole {
 
 var _role: NetRole = NetRole.NONE
 var _host_mode: String = MODE_CLASSIC
+var _host_curses: bool = true
 var _tcp_server: TCPServer
 var _pending_tcp: StreamPeerTCP
 var _peer: WebSocketPeer
@@ -75,11 +77,12 @@ func _process(delta: float) -> void:
 
 # ==================== ХОСТ (СЕРВЕР ВНУТРИ ИГРЫ) ====================
 
-func host_lan_game(mode: String = MODE_CLASSIC, port: int = DEFAULT_PORT) -> void:
+func host_lan_game(mode: String = MODE_CLASSIC, curses: bool = true, port: int = DEFAULT_PORT) -> void:
 	disconnect_from_server()
 	stop_lan_discovery()
 
 	_host_mode = sanitize_mode(mode)
+	_host_curses = curses
 	_tcp_server = TCPServer.new()
 	var err: Error = _tcp_server.listen(port, "*")
 	if err != OK:
@@ -104,6 +107,16 @@ func set_host_mode(mode: String) -> void:
 	_host_mode = sanitize_mode(mode)
 	if _role == NetRole.HOST and _beacon_udp != null and not _peer_connected:
 		_send_beacon_now(DEFAULT_PORT)
+
+
+func set_host_curses(enabled: bool) -> void:
+	_host_curses = enabled
+	if _role == NetRole.HOST and _beacon_udp != null and not _peer_connected:
+		_send_beacon_now(DEFAULT_PORT)
+
+
+func is_host_role() -> bool:
+	return _role == NetRole.HOST
 
 
 static func sanitize_mode(mode: String) -> String:
@@ -140,7 +153,8 @@ func _stop_beacon() -> void:
 func _send_beacon_now(port: int) -> void:
 	if _beacon_udp == null:
 		return
-	var payload: PackedByteArray = ("%s:%d:%s" % [DISCOVERY_MAGIC, port, _host_mode]).to_utf8_buffer()
+	var curses_flag: int = 1 if _host_curses else 0
+	var payload: PackedByteArray = ("%s:%d:%s:%d" % [DISCOVERY_MAGIC, port, _host_mode, curses_flag]).to_utf8_buffer()
 	for target: String in _broadcast_targets:
 		_beacon_udp.set_dest_address(target, DISCOVERY_PORT)
 		_beacon_udp.put_packet(payload)
@@ -205,10 +219,11 @@ func _start_match_as_host() -> void:
 		"type": "start",
 		"seed": match_seed,
 		"mode": _host_mode,
+		"curses": _host_curses,
 		"role": "guest",
 		"label": label,
 	})
-	duel_started.emit(match_seed, true, label, _host_mode)
+	duel_started.emit(match_seed, true, label, _host_mode, _host_curses)
 
 
 func _handle_host_message(text: String) -> void:
@@ -223,6 +238,11 @@ func _handle_host_message(text: String) -> void:
 			var data: Variant = msg.get("data", {})
 			if data is Dictionary:
 				opponent_state_received.emit(data as Dictionary)
+		"duel_event":
+			var ev_name: String = String(msg.get("event", ""))
+			var ev_data: Variant = msg.get("data", {})
+			if not ev_name.is_empty():
+				duel_event_received.emit(ev_name, ev_data as Dictionary if ev_data is Dictionary else {})
 		"dead":
 			opponent_died.emit(int(msg.get("score", 0)), String(msg.get("reason", "")))
 		"rematch":
@@ -300,11 +320,17 @@ func _handle_guest_message(text: String) -> void:
 			var seed_val: int = int(msg.get("seed", 1))
 			var label: String = String(msg.get("label", "LAN"))
 			var mode_val: String = sanitize_mode(String(msg.get("mode", MODE_CLASSIC)))
-			duel_started.emit(seed_val, false, label, mode_val)
+			var curses_val: bool = bool(msg.get("curses", true))
+			duel_started.emit(seed_val, false, label, mode_val, curses_val)
 		"state":
 			var data: Variant = msg.get("data", {})
 			if data is Dictionary:
 				opponent_state_received.emit(data as Dictionary)
+		"duel_event":
+			var ev_name: String = String(msg.get("event", ""))
+			var ev_data: Variant = msg.get("data", {})
+			if not ev_name.is_empty():
+				duel_event_received.emit(ev_name, ev_data as Dictionary if ev_data is Dictionary else {})
 		"opponent_dead":
 			opponent_died.emit(int(msg.get("score", 0)), String(msg.get("reason", "")))
 		"opponent_rematch":
@@ -343,9 +369,10 @@ func _poll_lan_discovery() -> void:
 			var parts: PackedStringArray = rest.split(":")
 			var port_str: String = parts[0] if parts.size() >= 1 else ""
 			var mode_str: String = sanitize_mode(parts[1]) if parts.size() >= 2 else MODE_CLASSIC
+			var curses_flag: bool = (parts[2] != "0") if parts.size() >= 3 else true
 			var port: int = int(port_str) if port_str.is_valid_int() else DEFAULT_PORT
 			if not sender_ip.is_empty():
-				lan_host_found.emit(sender_ip, port, mode_str)
+				lan_host_found.emit(sender_ip, port, mode_str, curses_flag)
 
 
 # ==================== ОТПРАВКА СОБЫТИЙ ДУЭЛИ ====================
@@ -354,6 +381,12 @@ func send_state(snapshot: Dictionary) -> void:
 	if _peer == null or not _peer_connected:
 		return
 	_send_raw({"type": "state", "data": snapshot})
+
+
+func send_duel_event(event_type: String, payload: Dictionary = {}) -> void:
+	if _peer == null or not _peer_connected:
+		return
+	_send_raw({"type": "duel_event", "event": event_type, "data": payload})
 
 
 func send_dead(score: int, reason: String) -> void:

@@ -19,6 +19,9 @@ const EXPANSION_BREATHER_DURATION: float = 1.2
 const ECHO_SECOND_STRIKE_DURATION: float = 0.65
 const PHANTOM_UNLOCK_SCORE: int = 150
 const PHANTOM_RESPAWN_COOLDOWN: float = 6.5
+const KING_SCORE_STEP: int = 500
+const FIRE_CURSE_DURATION: float = 10.0
+const FIRE_CURSE_SPEED_MULT: float = 1.2
 
 const FIRST_ARTIFACT_COIN: int = 6
 const ARTIFACT_EVERY_COINS: int = 8
@@ -105,6 +108,8 @@ enum HazardPhase {
 @onready var duel_mode_classic_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeClassicBtn
 @onready var duel_mode_blitz_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeBlitzBtn
 @onready var duel_mode_runner_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeRunnerBtn
+@onready var duel_curses_toggle_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/CursesRow/CursesToggleBtn
+@onready var duel_rules_hint_label: Label = $DuelLobbyOverlay/Center/Panel/Margin/VBox/CursesRow/DuelRulesHint
 @onready var create_room_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow/CreateRoomBtn
 @onready var room_code_display: Label = $DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow/RoomCodeDisplay
 @onready var found_host_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/FoundHostBtn
@@ -114,6 +119,8 @@ enum HazardPhase {
 @onready var duel_lobby_back_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/DuelLobbyBackBtn
 
 @onready var main_menu_overlay: Control = $MainMenuOverlay
+@onready var menu_left_statue: TextureRect = $MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow/LeftStatue
+@onready var menu_right_statue: TextureRect = $MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow/RightStatue
 @onready var menu_best_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuBestLabel
 @onready var menu_controls_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuControlsLabel
 @onready var menu_play_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuPlayButton
@@ -121,6 +128,7 @@ enum HazardPhase {
 @onready var menu_runner_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow2/MenuRunnerButton
 @onready var menu_duel_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow2/MenuDuelButton
 @onready var menu_records_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuRecordsButton
+@onready var menu_achievements_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuAchievementsButton
 @onready var menu_how_to_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuHowToButton
 @onready var menu_settings_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow/MenuSettingsButton
 @onready var menu_quit_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow/MenuQuitButton
@@ -168,6 +176,12 @@ enum HazardPhase {
 @onready var restart_confirm_yes_btn: Button = $RestartConfirmOverlay/Center/Panel/Margin/VBox/BtnRow/RestartConfirmYesBtn
 @onready var restart_confirm_no_btn: Button = $RestartConfirmOverlay/Center/Panel/Margin/VBox/BtnRow/RestartConfirmNoBtn
 
+@onready var achievements_overlay: Control = $AchievementsOverlay
+@onready var achievements_title_label: Label = $AchievementsOverlay/Center/Panel/Margin/VBox/AchievementsTitle
+@onready var ach_list_box: VBoxContainer = $AchievementsOverlay/Center/Panel/Margin/VBox/Columns/AchCol/AchListBox
+@onready var skins_list_box: VBoxContainer = $AchievementsOverlay/Center/Panel/Margin/VBox/Columns/SkinsCol/SkinsListBox
+@onready var achievements_back_button: Button = $AchievementsOverlay/Center/Panel/Margin/VBox/AchievementsBackButton
+
 var _settings: SettingsManager = SettingsManager.new()
 var _sfx: SfxPlayer
 var _duel: DuelClient
@@ -178,6 +192,7 @@ var _how_to_open: bool = false
 var _how_to_page: int = 0
 var _guide_textures: Array[Texture2D] = []
 var _records_open: bool = false
+var _achievements_open: bool = false
 var _duel_lobby_open: bool = false
 var _restart_confirm_open: bool = false
 var _rebinding_action: String = ""
@@ -186,7 +201,10 @@ var _is_blitz: bool = false
 var _is_runner: bool = false
 var _is_duel: bool = false
 var _selected_duel_mode: String = DuelClient.MODE_CLASSIC
+var _selected_duel_curses: bool = true
 var _active_duel_mode: String = DuelClient.MODE_CLASSIC
+var _active_duel_curses: bool = true
+var _duel_is_host: bool = false
 var _duel_room_code: String = ""
 var _discovered_host_ip: String = ""
 var _discovered_host_mode: String = DuelClient.MODE_CLASSIC
@@ -199,6 +217,14 @@ var _self_death_reason: String = ""
 var _opponent_death_reason: String = ""
 var _duel_rematch_sent: bool = false
 var _duel_opponent_connected: bool = false
+var _fire_curse_timer: float = 0.0
+var _duel_shared_rune_id: int = 0
+var _duel_shared_rune_active: bool = false
+var _duel_rune_spawn_timer: float = 9.0
+var _duel_enemy_owner: String = ""
+var _duel_enemy_spawn_timer: float = 7.5
+var _duel_curse_flip: bool = false
+var _next_king_score: int = KING_SCORE_STEP
 
 var _arena_stage: int = 0
 var _board_size: int = ChessRules.DEFAULT_BOARD_SIZE
@@ -274,6 +300,7 @@ func _ready() -> void:
 	else:
 		vibration_check.visible = false
 
+	_apply_equipped_skin()
 	_apply_localization()
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_on_viewport_size_changed()
@@ -291,6 +318,8 @@ func _handle_android_back() -> void:
 		_close_restart_confirm()
 	elif _settings_open:
 		_close_settings()
+	elif _achievements_open:
+		_close_achievements()
 	elif _records_open:
 		_close_records()
 	elif _how_to_open:
@@ -340,10 +369,12 @@ func _connect_signals() -> void:
 	menu_runner_button.pressed.connect(func() -> void: _start_new_run(false, true))
 	menu_duel_button.pressed.connect(_open_duel_lobby)
 	menu_records_button.pressed.connect(_open_records)
+	menu_achievements_button.pressed.connect(_open_achievements)
 	menu_how_to_button.pressed.connect(_open_how_to)
 	menu_settings_button.pressed.connect(_open_settings)
 	menu_quit_button.pressed.connect(func() -> void: get_tree().quit())
 	leaderboard_back_button.pressed.connect(_close_records)
+	achievements_back_button.pressed.connect(_close_achievements)
 	how_to_prev_btn.pressed.connect(func() -> void: _step_how_to_page(-1))
 	how_to_next_btn.pressed.connect(func() -> void: _step_how_to_page(1))
 	how_to_back_button.pressed.connect(_close_how_to)
@@ -351,6 +382,7 @@ func _connect_signals() -> void:
 	duel_mode_classic_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_CLASSIC))
 	duel_mode_blitz_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_BLITZ))
 	duel_mode_runner_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_RUNNER))
+	duel_curses_toggle_btn.pressed.connect(_toggle_duel_curses)
 	create_room_btn.pressed.connect(_on_create_room_pressed)
 	found_host_btn.pressed.connect(_on_found_host_pressed)
 	join_room_btn.pressed.connect(_on_join_room_pressed)
@@ -363,6 +395,7 @@ func _connect_signals() -> void:
 	_duel.opponent_died.connect(_on_opponent_died)
 	_duel.opponent_rematch_ready.connect(_on_opponent_rematch_ready)
 	_duel.opponent_left.connect(_on_opponent_left)
+	_duel.duel_event_received.connect(_on_duel_event_received)
 	_duel.error_occurred.connect(_on_duel_error)
 
 	pause_resume_button.pressed.connect(_resume_game)
@@ -390,7 +423,7 @@ func _connect_signals() -> void:
 
 
 func _is_modal_open() -> bool:
-	return _settings_open or _how_to_open or _records_open or _duel_lobby_open or _restart_confirm_open
+	return _settings_open or _how_to_open or _records_open or _achievements_open or _duel_lobby_open or _restart_confirm_open
 
 
 func _on_viewport_size_changed() -> void:
@@ -406,6 +439,7 @@ func _on_viewport_size_changed() -> void:
 		pause_overlay,
 		game_over_overlay,
 		leaderboard_overlay,
+		achievements_overlay,
 		how_to_overlay,
 		settings_overlay,
 		duel_lobby_overlay,
@@ -472,6 +506,12 @@ func _process(delta: float) -> void:
 		if _teleport_slow_timer <= 0.0 and _slow_timer <= 0.0:
 			board_view.set_artifact_and_buffs(_artifact, _has_shield, false, false)
 
+	if _fire_curse_timer > 0.0:
+		_fire_curse_timer = maxf(_fire_curse_timer - delta, 0.0)
+		buff_hud_dirty = true
+		if _fire_curse_timer <= 0.0:
+			board_view.set_fire_curse_active(false)
+
 	if _queen_timer > 0.0:
 		_queen_timer = maxf(_queen_timer - delta, 0.0)
 		buff_hud_dirty = true
@@ -525,7 +565,7 @@ func _process(delta: float) -> void:
 			if _hazard_timer <= 0.0:
 				_advance_rolling_wave()
 
-	# Призрачная вражеская фигура (максимум 1 на доске)
+	# Призрачная вражеская фигура (максимум 1 на доске; в Дуэли управляется пинг-понгом Хоста)
 	if _app_state == AppState.PLAYING and _hazard_phase != HazardPhase.WAITING_FIRST_MOVE:
 		if _phantom != null:
 			_phantom.attack_timer -= hazard_delta
@@ -533,10 +573,23 @@ func _process(delta: float) -> void:
 				_resolve_phantom_turn()
 			else:
 				_sync_phantom_visuals()
-		elif not _is_runner and (_is_blitz or _score >= PHANTOM_UNLOCK_SCORE):
+		elif not _is_duel and not _is_runner and (_is_blitz or _score >= PHANTOM_UNLOCK_SCORE):
 			_phantom_respawn_timer -= hazard_delta
 			if _phantom_respawn_timer <= 0.0:
 				_try_spawn_phantom()
+
+	# В Дуэли Хост координирует общую Руну (одну на двоих) и случайного Врага (пинг-понг)
+	if _is_duel and _duel_is_host and _app_state == AppState.PLAYING and _hazard_phase != HazardPhase.WAITING_FIRST_MOVE:
+		if not _duel_shared_rune_active and _artifact == null:
+			_duel_rune_spawn_timer -= delta
+			if _duel_rune_spawn_timer <= 0.0:
+				_host_spawn_shared_duel_rune()
+				_duel_rune_spawn_timer = 11.5
+		if _duel_enemy_owner.is_empty():
+			_duel_enemy_spawn_timer -= delta
+			if _duel_enemy_spawn_timer <= 0.0:
+				_host_assign_duel_enemy()
+				_duel_enemy_spawn_timer = 6.5 if _is_blitz else 8.5
 
 	# Плавное непрерывное движение бесконечной дороги в режиме «Забег» (1.0x → 1.5x,
 	# с мягким ускорением камеры 2.6x если игрок рванул в верхние ряды y <= 2 — никаких резких рывков!)
@@ -571,7 +624,10 @@ func _get_hazard_time_scale() -> float:
 	if _teleport_slow_timer > 0.0:
 		var tp_ratio: float = clampf(_teleport_slow_timer / TELEPORT_SLOW_DURATION, 0.0, 1.0)
 		max_red = maxf(max_red, TELEPORT_SLOW_MAX_REDUCTION * tp_ratio)
-	return 1.0 - max_red
+	var scale_val: float = 1.0 - max_red
+	if _fire_curse_timer > 0.0:
+		scale_val *= FIRE_CURSE_SPEED_MULT
+	return scale_val
 
 
 func _input(event: InputEvent) -> void:
@@ -603,6 +659,8 @@ func _input(event: InputEvent) -> void:
 			_close_restart_confirm()
 		elif _settings_open:
 			_close_settings()
+		elif _achievements_open:
+			_close_achievements()
 		elif _how_to_open:
 			_close_how_to()
 		elif _records_open:
@@ -672,11 +730,16 @@ func _enter_main_menu() -> void:
 	_settings_open = false
 	_how_to_open = false
 	_records_open = false
+	_achievements_open = false
 	_duel_lobby_open = false
 	_restart_confirm_open = false
 	_rebinding_action = ""
+	_fire_curse_timer = 0.0
+	board_view.set_fire_curse_active(false)
 	_apply_singleplayer_layout()
-	_sfx.set_music_ducked(true)
+	_sfx.set_low_moves_heartbeat(false)
+	_sfx.set_music_mode("menu")
+	dungeon_backdrop.set_depth_level(0.1)
 	_update_overlays()
 	_update_main_menu_ui()
 	_refresh_state(false)
@@ -690,6 +753,7 @@ func _start_new_run(blitz: bool, runner: bool = false) -> void:
 	_settings_open = false
 	_how_to_open = false
 	_records_open = false
+	_achievements_open = false
 	_duel_lobby_open = false
 	_restart_confirm_open = false
 	_rebinding_action = ""
@@ -697,7 +761,8 @@ func _start_new_run(blitz: bool, runner: bool = false) -> void:
 	_apply_singleplayer_layout()
 	_prepare_board_for_new_run(blitz, -1, runner)
 	_sfx.set_battle_intensity(1.04 if _is_blitz else 1.0)
-	_sfx.set_music_ducked(false)
+	_sfx.set_music_mode("fast" if (_is_blitz or _is_runner) else "classic")
+	_update_atmosphere()
 	_update_overlays()
 	_refresh_state(false)
 
@@ -737,10 +802,13 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 	_has_shield = false
 	_slow_timer = 0.0
 	_teleport_slow_timer = 0.0
+	_fire_curse_timer = 0.0
 	_teleport_targeting = false
 	_hitstop_timer = 0.0
 	_queen_timer = 0.0
 	_saved_piece_before_queen = ChessRules.PieceType.ROOK
+	_next_king_score = KING_SCORE_STEP
+	board_view.set_fire_curse_active(false)
 
 	_hazard_phase = HazardPhase.WAITING_FIRST_MOVE
 	_hazard_timer = 0.0
@@ -813,6 +881,23 @@ func _select_duel_mode(mode: String) -> void:
 	_duel.set_host_mode(_selected_duel_mode)
 
 
+func _toggle_duel_curses() -> void:
+	_sfx.play_ui_click()
+	_selected_duel_curses = duel_curses_toggle_btn.button_pressed
+	_sync_duel_curses_button()
+	_duel.set_host_curses(_selected_duel_curses)
+
+
+func _sync_duel_curses_button() -> void:
+	duel_curses_toggle_btn.set_pressed_no_signal(_selected_duel_curses)
+	if _selected_duel_curses:
+		duel_curses_toggle_btn.text = Loc.tr_pair("Проклятия (x4+): ВКЛ", "Curses (x4+): ON")
+		duel_curses_toggle_btn.add_theme_color_override("font_color", Color(1.0, 0.48, 0.28, 1.0))
+	else:
+		duel_curses_toggle_btn.text = Loc.tr_pair("Проклятия (x4+): ВЫКЛ", "Curses (x4+): OFF")
+		duel_curses_toggle_btn.add_theme_color_override("font_color", Color(0.68, 0.68, 0.78, 1.0))
+
+
 func _sync_duel_mode_buttons() -> void:
 	duel_mode_classic_btn.set_pressed_no_signal(_selected_duel_mode == DuelClient.MODE_CLASSIC)
 	duel_mode_blitz_btn.set_pressed_no_signal(_selected_duel_mode == DuelClient.MODE_BLITZ)
@@ -827,6 +912,7 @@ func _open_duel_lobby() -> void:
 	_discovered_host_mode = DuelClient.MODE_CLASSIC
 	found_host_btn.visible = false
 	_sync_duel_mode_buttons()
+	_sync_duel_curses_button()
 	room_code_display.text = "IP: %s" % DuelClient.get_primary_local_ip()
 	join_code_edit.text = _settings.duel_last_ip
 
@@ -862,7 +948,7 @@ func _on_create_room_pressed() -> void:
 	found_host_btn.visible = false
 	room_code_display.text = "IP: ..."
 	duel_lobby_status.text = Loc.tr_pair("Открываю комнату (%s)...", "Opening room (%s)...") % DuelClient.get_mode_title(_selected_duel_mode)
-	_duel.host_lan_game(_selected_duel_mode)
+	_duel.host_lan_game(_selected_duel_mode, _selected_duel_curses)
 
 
 func _on_found_host_pressed() -> void:
@@ -899,14 +985,15 @@ func _on_duel_host_started(local_ip: String, _port: int) -> void:
 	]
 
 
-func _on_lan_host_found(host_ip: String, _port: int, mode: String) -> void:
+func _on_lan_host_found(host_ip: String, _port: int, mode: String, curses: bool) -> void:
 	if not _duel_lobby_open:
 		return
 	var is_new: bool = (_discovered_host_ip != host_ip) or (_discovered_host_mode != mode)
 	_discovered_host_ip = host_ip
 	_discovered_host_mode = mode
 	var mode_title: String = DuelClient.get_mode_title(mode)
-	found_host_btn.text = Loc.tr_pair("Найдена игра [%s]: %s — ВОЙТИ!", "Game found [%s]: %s — JOIN!") % [mode_title, host_ip]
+	var c_tag: String = Loc.tr_pair("Прокл.ВКЛ", "Curses:ON") if curses else Loc.tr_pair("Без прокл.", "No Curses")
+	found_host_btn.text = Loc.tr_pair("Найдена игра [%s • %s]: %s — ВОЙТИ!", "Found [%s • %s]: %s — JOIN!") % [mode_title, c_tag, host_ip]
 	found_host_btn.visible = true
 	if join_code_edit.text.strip_edges().is_empty():
 		join_code_edit.text = host_ip
@@ -924,10 +1011,12 @@ func _on_duel_error(message: String) -> void:
 		_duel.start_lan_discovery()
 
 
-func _on_duel_started(match_seed: int, _is_host: bool, code: String, mode: String) -> void:
+func _on_duel_started(match_seed: int, is_host: bool, code: String, mode: String, curses: bool) -> void:
 	_sfx.play_expand()
 	_is_duel = true
+	_duel_is_host = is_host
 	_active_duel_mode = DuelClient.sanitize_mode(mode)
+	_active_duel_curses = curses
 	_duel_room_code = code
 	_duel_lobby_open = false
 	_duel_opponent_connected = true
@@ -939,6 +1028,13 @@ func _on_duel_started(match_seed: int, _is_host: bool, code: String, mode: Strin
 	_opponent_alive = true
 	_self_death_reason = ""
 	_opponent_death_reason = ""
+	_fire_curse_timer = 0.0
+	_duel_shared_rune_id = 0
+	_duel_shared_rune_active = false
+	_duel_rune_spawn_timer = 7.5
+	_duel_enemy_owner = ""
+	_duel_enemy_spawn_timer = 5.5 if _active_duel_mode == DuelClient.MODE_BLITZ else 8.0
+	_duel_curse_flip = false
 	_app_state = AppState.PLAYING
 
 	var start_blitz: bool = (_active_duel_mode == DuelClient.MODE_BLITZ)
@@ -947,7 +1043,8 @@ func _on_duel_started(match_seed: int, _is_host: bool, code: String, mode: Strin
 	_apply_duel_layout()
 	_prepare_board_for_new_run(start_blitz, match_seed, start_runner)
 	_sfx.set_battle_intensity(1.04 if start_blitz else 1.0)
-	_sfx.set_music_ducked(false)
+	_sfx.set_music_mode("fast" if (start_blitz or start_runner) else "classic")
+	_update_atmosphere()
 
 	# Сбрасываем визуал доски соперника в синхронный старт
 	opponent_board_view.clear_strike()
@@ -974,6 +1071,150 @@ func _on_duel_started(match_seed: int, _is_host: bool, code: String, mode: Strin
 	_update_overlays()
 	_refresh_state(false)
 	_send_duel_snapshot()
+
+
+func _on_duel_event_received(event_type: String, payload: Dictionary) -> void:
+	if not _is_duel:
+		return
+
+	match event_type:
+		"shared_rune_spawn":
+			var rid: int = int(payload.get("id", 0))
+			var rtype: ArtifactData.ArtifactType = int(payload.get("type", 0)) as ArtifactData.ArtifactType
+			var rttl: int = clampi(int(payload.get("ttl", 10)), 4, 16)
+			if _app_state == AppState.PLAYING:
+				_spawn_local_shared_rune(rid, rtype, rttl)
+		"shared_rune_claim":
+			var claimed_id: int = int(payload.get("id", -1))
+			if _duel_is_host:
+				_duel_shared_rune_active = false
+				_duel_rune_spawn_timer = 11.0
+			if _artifact != null and _artifact.shared_id == claimed_id:
+				var gone_cell: Vector2i = _artifact.cell
+				_artifact = null
+				board_view.spawn_sparks(gone_cell, Color(0.65, 0.65, 0.72, 1.0), 10)
+				board_view.spawn_score_popup(gone_cell, Loc.tr_pair("ВРАГ ЗАБРАЛ!", "RIVAL TOOK!"), Color(1.0, 0.56, 0.36, 1.0))
+				_refresh_state(false)
+		"fire_curse":
+			if _app_state == AppState.PLAYING:
+				var dur: float = float(payload.get("duration", FIRE_CURSE_DURATION))
+				_fire_curse_timer = maxf(_fire_curse_timer, dur)
+				board_view.set_fire_curse_active(true)
+				_sfx.play_enemy_spawn()
+				_vibrate(65)
+				if _settings.screen_shake:
+					board_view.trigger_shake(5.5, 0.22)
+				board_view.spawn_sparks(_player_cell, Color(1.0, 0.34, 0.16, 1.0), 18)
+				board_view.show_arena_banner(
+					Loc.tr_pair("ПРОКЛЯТИЕ ОГНЯ!", "FIRE CURSE!"),
+					Loc.tr_pair("Атаки быстрее в 1.2x на %.0fс!", "Hazards 1.2x faster for %.0fs!") % dur
+				)
+				_update_duel_top_bar()
+		"curse_attack":
+			if _app_state == AppState.PLAYING and _active_duel_curses:
+				var kind: String = String(payload.get("kind", "wave"))
+				_apply_incoming_duel_curse(kind)
+		"enemy_spawn_assign":
+			if _app_state == AppState.PLAYING:
+				var etype: PhantomEnemy.EnemyType = _sanitize_duel_enemy_type(int(payload.get("enemy_type", 0)))
+				_spawn_specific_phantom(etype, Loc.tr_pair("ВРАГ!", "ENEMY!"))
+		"enemy_transfer":
+			if _duel_is_host:
+				_duel_enemy_owner = "host"
+			if _app_state == AppState.PLAYING:
+				var etype2: PhantomEnemy.EnemyType = _sanitize_duel_enemy_type(int(payload.get("enemy_type", 0)))
+				_spawn_specific_phantom(etype2, Loc.tr_pair("ОТ СОПЕРНИКА!", "FROM RIVAL!"))
+				board_view.show_arena_banner(
+					Loc.tr_pair("ВРАГ ОТ СОПЕРНИКА!", "RIVAL SENT ENEMY!"),
+					Loc.tr_pair("Сруби и отправь обратно!", "Capture to send it back!")
+				)
+		"enemy_cleared":
+			if _duel_is_host:
+				_duel_enemy_owner = ""
+				_duel_enemy_spawn_timer = 6.5
+
+
+func _sanitize_duel_enemy_type(raw_type: int) -> PhantomEnemy.EnemyType:
+	var allowed: Array[PhantomEnemy.EnemyType] = PhantomEnemy.get_non_king_spawn_types()
+	var t: PhantomEnemy.EnemyType = raw_type as PhantomEnemy.EnemyType
+	if allowed.has(t):
+		return t
+	return allowed[_rng.randi_range(0, allowed.size() - 1)]
+
+
+func _host_spawn_shared_duel_rune() -> void:
+	var pool: Array[ArtifactData.ArtifactType] = []
+	for t: ArtifactData.ArtifactType in ArtifactData.DUEL_TYPES:
+		if t == ArtifactData.ArtifactType.SHIELD and _has_shield:
+			continue
+		pool.append(t)
+	if pool.is_empty():
+		pool.append(ArtifactData.ArtifactType.FIRE_CURSE)
+	var chosen_type: ArtifactData.ArtifactType = pool[_rng.randi_range(0, pool.size() - 1)]
+	_duel_shared_rune_id += 1
+	_duel_shared_rune_active = true
+	var ttl: int = 12 if _is_runner else 9
+	_spawn_local_shared_rune(_duel_shared_rune_id, chosen_type, ttl)
+	_duel.send_duel_event("shared_rune_spawn", {
+		"id": _duel_shared_rune_id,
+		"type": int(chosen_type),
+		"ttl": ttl,
+	})
+
+
+func _spawn_local_shared_rune(shared_id: int, rtype: ArtifactData.ArtifactType, ttl: int) -> void:
+	var blocked: Array[Vector2i] = _get_blocked_cells()
+	var free_cells: Array[Vector2i] = []
+	for y: int in range(_board_size):
+		for x: int in range(_board_size):
+			var c: Vector2i = Vector2i(x, y)
+			if c == _player_cell or blocked.has(c) or _find_coin_index(c) != -1:
+				continue
+			if _phantom != null and _phantom.cell == c:
+				continue
+			free_cells.append(c)
+	if free_cells.is_empty():
+		return
+	var cell: Vector2i = free_cells[_rng.randi_range(0, free_cells.size() - 1)]
+	_artifact = ArtifactData.new(cell, rtype, ttl, shared_id)
+	board_view.spawn_sparks(cell, ArtifactData.get_artifact_color(rtype), 12)
+	board_view.spawn_score_popup(cell, ArtifactData.get_artifact_name(rtype), ArtifactData.get_artifact_color(rtype))
+	_refresh_state(false)
+
+
+func _host_assign_duel_enemy() -> void:
+	var types: Array[PhantomEnemy.EnemyType] = PhantomEnemy.get_non_king_spawn_types()
+	var chosen_type: PhantomEnemy.EnemyType = types[_rng.randi_range(0, types.size() - 1)]
+	var target_host: bool = true
+	if _self_alive and _opponent_alive:
+		target_host = (_rng.randf() < 0.5)
+	elif not _self_alive and _opponent_alive:
+		target_host = false
+	if target_host:
+		_duel_enemy_owner = "host"
+		_spawn_specific_phantom(chosen_type, Loc.tr_pair("ВРАГ!", "ENEMY!"))
+	else:
+		_duel_enemy_owner = "guest"
+		_duel.send_duel_event("enemy_spawn_assign", {"enemy_type": int(chosen_type)})
+
+
+func _apply_incoming_duel_curse(kind: String) -> void:
+	if _teleport_targeting:
+		return
+	_sfx.play_enemy_spawn()
+	if kind == "pawn" and _phantom == null:
+		_spawn_specific_phantom(PhantomEnemy.EnemyType.PAWN, Loc.tr_pair("ПРОКЛЯТИЕ!", "CURSED!"))
+		board_view.show_arena_banner(
+			Loc.tr_pair("ПРОКЛЯТИЕ СОПЕРНИКА!", "RIVAL'S CURSE!"),
+			Loc.tr_pair("Призвана Чёрная Пешка!", "A Black Pawn approaches!")
+		)
+		return
+	if _hazard_phase == HazardPhase.COOLDOWN or _hazard_phase == HazardPhase.WARNING:
+		_spawn_rolling_wave()
+		board_view.show_arena_banner(
+			Loc.tr_pair("ПРОКЛЯТИЕ СОПЕРНИКА!", "RIVAL'S CURSE!"),
+			Loc.tr_pair("Огненная волна на подходе!", "Incoming flame wave!")
+		)
 
 
 func _on_duel_rematch_pressed() -> void:
@@ -1136,6 +1377,8 @@ func _send_duel_snapshot() -> void:
 			int(_phantom.enemy_type),
 			_phantom.get_progress(),
 			_pack_cells(_phantom.attack_cells),
+			_phantom.hp,
+			_phantom.max_hp,
 		]
 
 	var cliff_prog: float = 0.0
@@ -1149,6 +1392,7 @@ func _send_duel_snapshot() -> void:
 		"pp": int(_current_piece),
 		"sh": _has_shield,
 		"sl": (_slow_timer > 0.0) or (_teleport_slow_timer > 0.0),
+		"fc": _fire_curse_timer > 0.0,
 		"sc": _score,
 		"cb": maxi(_combo, 1),
 		"ml": _moves_left_for_coin,
@@ -1215,15 +1459,21 @@ func _on_opponent_state_received(data: Dictionary) -> void:
 	var raw_ph: Variant = data.get("ph", [])
 	if raw_ph is Array and (raw_ph as Array).size() >= 5:
 		var ph_arr: Array = raw_ph as Array
+		var ph_hp: int = int(ph_arr[5]) if ph_arr.size() >= 7 else 1
+		var ph_max_hp: int = int(ph_arr[6]) if ph_arr.size() >= 7 else 1
 		opponent_board_view.set_phantom_visuals(
 			true,
 			Vector2i(int(ph_arr[0]), int(ph_arr[1])),
 			int(ph_arr[2]) as PhantomEnemy.EnemyType,
 			_unpack_cells(ph_arr[4]),
-			float(ph_arr[3])
+			float(ph_arr[3]),
+			ph_hp,
+			ph_max_hp
 		)
 	else:
 		opponent_board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
+
+	opponent_board_view.set_fire_curse_active(bool(data.get("fc", false)))
 
 	var raw_wv: Variant = data.get("wv", {})
 	if raw_wv is Dictionary and not (raw_wv as Dictionary).is_empty():
@@ -1295,6 +1545,137 @@ func _close_records() -> void:
 	_sfx.play_ui_click()
 	_records_open = false
 	_update_overlays()
+
+
+func _open_achievements() -> void:
+	_sfx.play_ui_click()
+	_achievements_open = true
+	_populate_achievements_ui()
+	_update_overlays()
+
+
+func _close_achievements() -> void:
+	_sfx.play_ui_click()
+	_achievements_open = false
+	_update_overlays()
+
+
+func _populate_achievements_ui() -> void:
+	for child: Node in ach_list_box.get_children():
+		child.queue_free()
+	for child: Node in skins_list_box.get_children():
+		child.queue_free()
+
+	var unlocked_cnt: int = _settings.get_unlocked_count()
+	achievements_title_label.text = Loc.tr_pair(
+		"ДОСТИЖЕНИЯ И ОБЛИКИ (%d / 5)",
+		"ACHIEVEMENTS & SKINS (%d / 5)"
+	) % unlocked_cnt
+
+	for meta: Dictionary in SettingsManager.get_achievements_meta():
+		var aid: String = String(meta.get("id", ""))
+		var done: bool = _settings.has_achievement(aid)
+		var title: String = String(meta.get("en_title" if Loc.is_en() else "ru_title", ""))
+		var desc: String = String(meta.get("en_desc" if Loc.is_en() else "ru_desc", ""))
+		var skin_meta: Dictionary = SettingsManager.get_skin_meta(String(meta.get("skin", "")))
+		var skin_name: String = String(skin_meta.get("en_name" if Loc.is_en() else "ru_name", ""))
+
+		var lbl: Label = Label.new()
+		var mark: String = "[✓]" if done else "[ ]"
+		lbl.text = "%s %s\n     %s → %s" % [mark, title, desc, skin_name]
+		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override(
+			"font_color",
+			Color(0.98, 0.84, 0.34, 1.0) if done else Color(0.68, 0.68, 0.78, 1.0)
+		)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ach_list_box.add_child(lbl)
+
+	for smeta: Dictionary in SettingsManager.get_skins_meta():
+		var sid: String = String(smeta.get("id", "classic"))
+		var unlocked: bool = _settings.is_skin_unlocked(sid)
+		var equipped: bool = (_settings.equipped_skin == sid)
+		var sname: String = String(smeta.get("en_name" if Loc.is_en() else "ru_name", sid))
+
+		var btn: Button = Button.new()
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size = Vector2(0, 26)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.expand_icon = true
+		btn.add_theme_font_size_override("font_size", 10)
+
+		var preview_path: String = "res://assets/sprites/piece_rook.png" if sid == "classic" else "res://assets/sprites/skins/%s/piece_rook.png" % sid
+		if ResourceLoader.exists(preview_path):
+			btn.icon = load(preview_path) as Texture2D
+
+		if equipped:
+			btn.text = "%s  [%s]" % [sname, Loc.tr_pair("АКТИВЕН", "ACTIVE")]
+			btn.add_theme_color_override("font_color", Color(0.45, 0.96, 0.64, 1.0))
+			btn.disabled = true
+		elif unlocked:
+			btn.text = sname
+			btn.add_theme_color_override("font_color", Color(0.94, 0.93, 0.96, 1.0))
+			btn.pressed.connect(func() -> void: _select_skin(sid))
+		else:
+			btn.text = "%s  [%s]" % [sname, Loc.tr_pair("ЗАКРЫТ", "LOCKED")]
+			btn.add_theme_color_override("font_color", Color(0.55, 0.54, 0.64, 0.72))
+			btn.add_theme_stylebox_override("disabled", btn.get_theme_stylebox("normal"))
+			btn.disabled = true
+			btn.modulate = Color(0.66, 0.66, 0.74, 0.68)
+
+		skins_list_box.add_child(btn)
+
+
+func _select_skin(skin_id: String) -> void:
+	if not _settings.equip_skin(skin_id):
+		return
+	_sfx.play_powerup()
+	_apply_equipped_skin()
+	_populate_achievements_ui()
+
+
+func _apply_equipped_skin() -> void:
+	var sid: String = _settings.equipped_skin
+	board_view.set_player_skin(sid)
+	var base: String = "res://assets/sprites/" if sid == "classic" else "res://assets/sprites/skins/%s/" % sid
+	var t_rook: Texture2D = load(base + "piece_rook.png") as Texture2D if ResourceLoader.exists(base + "piece_rook.png") else load("res://assets/sprites/piece_rook.png") as Texture2D
+	var t_bishop: Texture2D = load(base + "piece_bishop.png") as Texture2D if ResourceLoader.exists(base + "piece_bishop.png") else load("res://assets/sprites/piece_bishop.png") as Texture2D
+	var t_knight: Texture2D = load(base + "piece_knight.png") as Texture2D if ResourceLoader.exists(base + "piece_knight.png") else load("res://assets/sprites/piece_knight.png") as Texture2D
+	if t_rook != null:
+		rook_button.icon = t_rook
+		duel_rook_btn.icon = t_rook
+		menu_left_statue.texture = t_rook
+	if t_bishop != null:
+		bishop_button.icon = t_bishop
+		duel_bishop_btn.icon = t_bishop
+	if t_knight != null:
+		knight_button.icon = t_knight
+		duel_knight_btn.icon = t_knight
+		menu_right_statue.texture = t_knight
+
+
+func _try_unlock_achievement(aid: String) -> void:
+	if not _settings.unlock_achievement(aid):
+		return
+	_sfx.play_achievement()
+	_vibrate(70)
+	var meta: Dictionary = SettingsManager.get_achievement_meta(aid)
+	var title: String = String(meta.get("en_title" if Loc.is_en() else "ru_title", aid))
+	var smeta: Dictionary = SettingsManager.get_skin_meta(String(meta.get("skin", "")))
+	var sname: String = String(smeta.get("en_name" if Loc.is_en() else "ru_name", ""))
+	board_view.spawn_sparks(_player_cell, Color(1.0, 0.86, 0.28, 1.0), 22)
+	board_view.show_arena_banner(
+		Loc.tr_pair("ДОСТИЖЕНИЕ: %s!", "ACHIEVEMENT: %s!") % title,
+		Loc.tr_pair("Открыт облик: %s", "Skin unlocked: %s") % sname
+	)
+
+
+func _update_atmosphere() -> void:
+	if _app_state == AppState.MAIN_MENU:
+		dungeon_backdrop.set_depth_level(0.1)
+		return
+	var depth: float = clampf(float(_runner_rows_traveled) / 250.0, 0.0, 1.0) if _is_runner else clampf(float(_score) / 1500.0, 0.0, 1.0)
+	dungeon_backdrop.set_depth_level(depth)
 
 
 func _populate_leaderboard_ui() -> void:
@@ -1410,8 +1791,8 @@ func _update_how_to_page() -> void:
 			"You play as the WHITE piece and can shapeshift freely:\nRook (+) moves straight, Bishop (×) moves diagonally,\nKnight (L) leaps over stone walls & pits! " + ctrl_en,
 			"At most 2 coins appear at once — collect each with its MATCHING piece!\nYou have 5 moves per coin (7 in Runner). Collect within 1–3 moves\nto build combos: x2 = +15, x3 = +20, x4+ = +30 (resets on move 4).",
 			"Red runes strike in 2.2s (speeding up to 1.5s). At 100+ pts\nEcho Strikes (II) hit adjacent tiles 0.65s later. At 250+ pts\nFlame Waves roll tile-by-tile, and at 250 / 750 / 1500 the arena grows!",
-			"Capture a BLACK enemy to gain +25/+40 pts and +2 move charges!\nWatch the Black Pawn: reaching the top turns it into a Queen (0.8s).\nRunes: Shield (saves once), Hourglass (-25%), Queen (5s), Teleport (pause + -25%).",
-			"Classic — expanding 7×7 → 10×10 arena. Blitz — max hazard speed.\nRunner — smooth endless dungeon road up to 1.5x, pits, and 7 moves.\nWi-Fi Duel — head-to-head score battle in any chosen mode!",
+			"Capture a BLACK enemy for +25/+40 pts and +2 moves! Every 500 pts\nthe 3-HP BLACK KING boss appears (8-way, 0.5s, +100 pts + Rune).\nRunes: Shield, Hourglass (-25%), Queen (5s), Teleport, & Duel Fire Rune (1.2x)!",
+			"Classic — expanding 7×7 → 10×10. Blitz — max speed. Runner — endless road.\nWi-Fi Duel — shared runes (1 for both!), enemy ping-pong & x4+ curses!\nComplete 5 Achievements to unlock custom White Piece skins!",
 		]
 	else:
 		var ctrl_ru: String = "Переключай фигуры кнопками справа." if _is_mobile else "Смена фигур: %s / %s / %s или кнопки справа." % [k_r, k_b, k_k]
@@ -1419,8 +1800,8 @@ func _update_how_to_page() -> void:
 			"Ты играешь за БЕЛУЮ фигуру и можешь свободно превращаться:\nЛадья (+) бьёт по прямым, Слон (×) — по диагоналям,\nКонь (Г) перепрыгивает каменные стены и ямы! " + ctrl_ru,
 			"На поле всегда не больше 2 монет — бери монету ТОЛЬКО её фигурой!\nНа сбор даётся 5 ходов (7 в «Забеге»). Успеешь за 1–3 хода —\nкопишь комбо: x2 = +15, x3 = +20, x4+ = +30 (на 4-м ходе сброс).",
 			"Красные руны бьют через 2.2с (ускоряясь до 1.5с). С 100+ очков\nпоявляется Эхо-удар (II — второй удар через 0.65с рядом),\nс 250+ — Огненная волна (по 1 клетке), а на 250 / 750 / 1500 арена растёт!",
-			"Сруби ЧЁРНОГО врага, чтобы получить +25/+40 очк. и +2 хода!\nОпасайся чёрной Пешки: дойдя до верха, она станет Ферзём (0.8с).\nРуны: Щит (спасает 1 раз), Часы (-25%), Ферзь (5с), Телепорт (пауза + -25%).",
-			"Классика — рост арены 7×7 → 10×10. Блиц — сразу максимальная скорость.\nЗабег — плавная бесконечная дорога до 1.5x, ямы и 7 ходов.\nДуэль (Wi-Fi) — соревнование на очки с выбором любого режима!",
+			"Сруби ЧЁРНОГО врага (+25/+40 очк. и +2 хода)! Каждые 500 очк. выходит\nбосс ЧЁРНЫЙ КОРОЛЬ (3 HP, ходит во все стороны за 0.5с, +100 очк. + Руна).\nРуны: Щит, Часы (-25%), Ферзь (5с), Телепорт и Руна Огня в Дуэли (1.2x)!",
+			"Классика (7×7→10×10), Блиц (макс. скорость), Забег (бесконечная дорога).\nДуэль Wi-Fi: общие руны (1 на двоих!), пинг-понг врага и проклятия x4+!\nВыполняй 5 достижений, чтобы открыть новые облики белых фигур!",
 		]
 
 	var subs: Array[String] = subtitles_en if Loc.is_en() else subtitles_ru
@@ -1488,6 +1869,7 @@ func _update_overlays() -> void:
 	game_over_overlay.visible = (_app_state == AppState.GAME_OVER) and (not _is_duel) and not modal_open
 	duel_result_overlay.visible = (_app_state == AppState.GAME_OVER) and _is_duel and not modal_open
 	leaderboard_overlay.visible = _records_open
+	achievements_overlay.visible = _achievements_open
 	how_to_overlay.visible = _how_to_open
 	duel_lobby_overlay.visible = _duel_lobby_open
 	settings_overlay.visible = _settings_open
@@ -1512,8 +1894,9 @@ func _apply_localization() -> void:
 	menu_blitz_button.text = "Blitz" if en else "Блиц"
 	menu_runner_button.text = "Runner" if en else "Забег"
 	menu_duel_button.text = "Wi-Fi Duel" if en else "Дуэль (Wi-Fi)"
-	menu_records_button.text = "Records (TOP-5)" if en else "Рекорды (ТОП-5)"
-	menu_how_to_button.text = "How to Play" if en else "Как играть"
+	menu_records_button.text = "Records" if en else "Рекорды"
+	menu_achievements_button.text = "Trophies" if en else "Трофеи"
+	menu_how_to_button.text = "Guide" if en else "Правила"
 	menu_settings_button.text = "Settings" if en else "Настройки"
 	menu_quit_button.text = "Quit" if en else "Выход"
 
@@ -1566,12 +1949,19 @@ func _apply_localization() -> void:
 	duel_mode_classic_btn.text = "Classic" if en else "Классика"
 	duel_mode_blitz_btn.text = "Blitz" if en else "Блиц"
 	duel_mode_runner_btn.text = "Runner" if en else "Забег"
+	duel_rules_hint_label.text = "Shared Runes • Fire Rune • Enemy Ping-Pong" if en else "Общие руны • Руна Огня • Пинг-понг врага"
+	_sync_duel_curses_button()
 	create_room_btn.text = "Host Game" if en else "Создать игру (Хост)"
 	($DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow/JoinLbl as Label).text = "Host IP:" if en else "IP хоста:"
 	join_room_btn.text = "Connect" if en else "Подключиться"
 	duel_lobby_back_btn.text = ("Back" if en else "Назад") + esc_sfx
 	duel_rematch_button.text = "Rematch" if en else "Реванш"
 	duel_menu_button.text = "Main Menu" if en else "Главное меню"
+
+	# Достижения и облики
+	($AchievementsOverlay/Center/Panel/Margin/VBox/Columns/AchCol/AchHeader as Label).text = "ACHIEVEMENTS" if en else "ДОСТИЖЕНИЯ"
+	($AchievementsOverlay/Center/Panel/Margin/VBox/Columns/SkinsCol/SkinsHeader as Label).text = "WHITE PIECE SKINS" if en else "ОБЛИКИ БЕЛЫХ ФИГУР"
+	achievements_back_button.text = ("Back" if en else "Назад") + esc_sfx
 
 	# Подтверждение рестарта
 	($RestartConfirmOverlay/Center/Panel/Margin/VBox/RestartConfirmTitle as Label).text = "RESTART RUN?" if en else "НАЧАТЬ ЗАНОВО?"
@@ -1588,6 +1978,8 @@ func _apply_localization() -> void:
 		_update_how_to_page()
 	if _records_open:
 		_populate_leaderboard_ui()
+	if _achievements_open:
+		_populate_achievements_ui()
 
 
 func _update_main_menu_ui() -> void:
@@ -1823,11 +2215,18 @@ func _try_collect_artifact_at_player() -> bool:
 		return false
 
 	var collected_type: ArtifactData.ArtifactType = _artifact.artifact_type
+	var collected_shared_id: int = _artifact.shared_id
 	var col: Color = ArtifactData.get_artifact_color(collected_type)
 	_artifact = null
 	_sfx.play_powerup()
 	_vibrate(45)
 	board_view.spawn_sparks(_player_cell, col, 18)
+
+	if _is_duel and collected_shared_id >= 0:
+		if _duel_is_host:
+			_duel_shared_rune_active = false
+			_duel_rune_spawn_timer = 11.0
+		_duel.send_duel_event("shared_rune_claim", {"id": collected_shared_id})
 
 	match collected_type:
 		ArtifactData.ArtifactType.SHIELD:
@@ -1850,6 +2249,10 @@ func _try_collect_artifact_at_player() -> bool:
 				Loc.tr_pair("ТЕЛЕПОРТ!", "TELEPORT!"),
 				Loc.tr_pair("Время на паузе — выбери клетку!", "Time frozen — pick any tile!")
 			)
+		ArtifactData.ArtifactType.FIRE_CURSE:
+			if _is_duel:
+				_duel.send_duel_event("fire_curse", {"duration": FIRE_CURSE_DURATION})
+			board_view.spawn_score_popup(_player_cell, Loc.tr_pair("ОГОНЬ 1.2x →!", "FIRE 1.2x →!"), col)
 
 	return true
 
@@ -1934,19 +2337,29 @@ func _get_blocked_cells() -> Array[Vector2i]:
 
 
 func _maybe_spawn_artifact() -> void:
+	if _is_duel:
+		return
 	if _artifact != null or _coins_collected < _next_artifact_coin:
 		return
 
+	if _spawn_guaranteed_artifact():
+		_next_artifact_coin += ARTIFACT_EVERY_COINS
+
+
+func _spawn_guaranteed_artifact() -> bool:
+	var blocked: Array[Vector2i] = _get_blocked_cells()
 	var free_cells: Array[Vector2i] = []
 	for y: int in range(_board_size):
 		for x: int in range(_board_size):
 			var cell: Vector2i = Vector2i(x, y)
-			if cell == _player_cell or _wall_cells.has(cell) or _find_coin_index(cell) != -1:
+			if cell == _player_cell or blocked.has(cell) or _find_coin_index(cell) != -1:
+				continue
+			if _phantom != null and _phantom.cell == cell:
 				continue
 			free_cells.append(cell)
 
 	if free_cells.is_empty():
-		return
+		return false
 
 	var pool: Array[ArtifactData.ArtifactType] = []
 	for t: ArtifactData.ArtifactType in ArtifactData.ALL_TYPES:
@@ -1959,7 +2372,7 @@ func _maybe_spawn_artifact() -> void:
 	var chosen_cell: Vector2i = free_cells[_rng.randi_range(0, free_cells.size() - 1)]
 	var chosen_type: ArtifactData.ArtifactType = pool[_rng.randi_range(0, pool.size() - 1)]
 	_artifact = ArtifactData.new(chosen_cell, chosen_type, ARTIFACT_TTL_MOVES)
-	_next_artifact_coin += ARTIFACT_EVERY_COINS
+	return true
 
 
 func _get_points_for_combo(combo_value: int) -> int:
@@ -1993,6 +2406,10 @@ func _try_collect_coin_at_player() -> bool:
 	var gained: int = _get_points_for_combo(_combo)
 	_score += gained
 	_max_combo = maxi(_max_combo, maxi(_combo, 1))
+	if _max_combo > _settings.max_combo_ever:
+		_settings.max_combo_ever = _max_combo
+	if _combo >= 10:
+		_try_unlock_achievement("combo_10")
 	_vibrate(35 if _combo >= 3 else 20)
 
 	var coin_color: Color = Color(1.0, 0.84, 0.28, 1.0) if is_queen else ChessRules.get_piece_color(coin.target_piece)
@@ -2001,7 +2418,15 @@ func _try_collect_coin_at_player() -> bool:
 	board_view.spawn_sparks(_player_cell, coin_color, 14 if _combo < 2 else 18)
 	board_view.spawn_score_popup(_player_cell, popup_text, coin_color)
 
+	if _is_duel and _active_duel_curses and _combo >= 4 and _opponent_alive:
+		_duel_curse_flip = not _duel_curse_flip
+		_duel.send_duel_event("curse_attack", {"kind": "wave" if _duel_curse_flip else "pawn"})
+		board_view.spawn_score_popup(_player_cell + Vector2i(0, -1), Loc.tr_pair("ПРОКЛЯТИЕ →!", "CURSE →!"), Color(1.0, 0.36, 0.22, 1.0))
+
 	_check_and_save_best_score()
+	_update_atmosphere()
+	if not _is_runner:
+		_check_king_boss_spawn()
 	if _is_runner:
 		_ensure_runner_coins(true, GUARANTEED_COIN_REACH_MOVES)
 	else:
@@ -2060,10 +2485,15 @@ func _check_arena_expansion() -> bool:
 	_sfx.play_expand()
 	if _settings.screen_shake:
 		board_view.trigger_shake(4.0, 0.22)
+	_update_atmosphere()
 	board_view.show_arena_banner(
 		Loc.tr_pair("АРЕНА %dx%d!", "ARENA %dx%d!") % [_board_size, _board_size],
 		ArenaPatterns.get_stage_name(_arena_stage)
 	)
+	_refresh_state(false)
+	board_view.trigger_wall_drop_anim()
+	if _board_size >= 10:
+		_try_unlock_achievement("arena_10")
 	return true
 
 
@@ -2195,6 +2625,12 @@ func _advance_runner_row() -> void:
 		_phantom.cell.y += 1
 		if _phantom.cell.y >= _board_size:
 			_phantom = null
+			if _is_duel:
+				if _duel_is_host:
+					_duel_enemy_owner = ""
+					_duel_enemy_spawn_timer = 6.5
+				else:
+					_duel.send_duel_event("enemy_cleared", {})
 		else:
 			_phantom.compute_attack_cells(_get_blocked_cells(), _board_size)
 
@@ -2242,11 +2678,17 @@ func _advance_runner_row() -> void:
 
 	_ensure_runner_coins(true, mini(GUARANTEED_COIN_REACH_MOVES, maxi(_moves_left_for_coin, 1)))
 
-	if _artifact == null and _runner_rows_traveled >= _runner_next_rune_row:
+	if _runner_rows_traveled > _settings.max_runner_meters:
+		_settings.max_runner_meters = _runner_rows_traveled
+	if _runner_rows_traveled >= 500:
+		_try_unlock_achievement("runner_500")
+	_update_atmosphere()
+
+	if not _is_duel and _artifact == null and _runner_rows_traveled >= _runner_next_rune_row:
 		_spawn_runner_artifact_in_row(0)
 		_runner_next_rune_row = _runner_rows_traveled + 16
 
-	if _phantom == null and _runner_rows_traveled >= _runner_next_enemy_row:
+	if not _is_duel and _phantom == null and _runner_rows_traveled >= _runner_next_enemy_row:
 		_spawn_runner_enemy_in_row(0)
 		_runner_next_enemy_row = _runner_rows_traveled + 18
 
@@ -2465,7 +2907,7 @@ func _spawn_runner_enemy_in_row(y: int) -> void:
 	_sync_phantom_visuals()
 	board_view.spawn_sparks(chosen, PhantomEnemy.get_enemy_color(chosen_type), 14)
 	board_view.spawn_score_popup(chosen, Loc.tr_pair("СТРАЖ!", "GUARD!"), PhantomEnemy.get_enemy_color(chosen_type))
-	_sfx.play_wave_tick(0)
+	_sfx.play_enemy_spawn()
 
 
 func _spawn_rolling_wave() -> void:
@@ -2611,30 +3053,118 @@ func _resolve_hazard_strike() -> void:
 	_send_duel_snapshot()
 
 
-# ==================== ПРИЗРАЧНЫЕ ВРАЖЕСКИЕ ФИГУРЫ ====================
+# ==================== ПРИЗРАЧНЫЕ ВРАЖЕСКИЕ ФИГУРЫ И БОСС «ЧЁРНЫЙ КОРОЛЬ» ====================
 
 func _sync_phantom_visuals() -> void:
 	if _phantom == null:
-		board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
+		board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0, 1, 1)
 	else:
 		board_view.set_phantom_visuals(
 			true,
 			_phantom.cell,
 			_phantom.enemy_type,
 			_phantom.attack_cells,
-			_phantom.get_progress()
+			_phantom.get_progress(),
+			_phantom.hp,
+			_phantom.max_hp
 		)
+
+
+func _check_king_boss_spawn() -> void:
+	if _is_runner or _is_duel:
+		return
+	if _score < _next_king_score:
+		return
+	_next_king_score += KING_SCORE_STEP
+	_spawn_black_king()
+
+
+func _spawn_black_king() -> void:
+	var candidates: Array[Vector2i] = []
+	var fallback: Array[Vector2i] = []
+	for y: int in range(_board_size):
+		for x: int in range(_board_size):
+			var c: Vector2i = Vector2i(x, y)
+			if c == _player_cell or _wall_cells.has(c) or _find_coin_index(c) != -1:
+				continue
+			if _artifact != null and _artifact.cell == c:
+				continue
+			var d: int = absi(c.x - _player_cell.x) + absi(c.y - _player_cell.y)
+			if d >= 3:
+				candidates.append(c)
+			elif d >= 2:
+				fallback.append(c)
+
+	var pool: Array[Vector2i] = candidates if not candidates.is_empty() else fallback
+	if pool.is_empty():
+		return
+
+	var chosen_cell: Vector2i = pool[_rng.randi_range(0, pool.size() - 1)]
+	_phantom = PhantomEnemy.new(chosen_cell, PhantomEnemy.EnemyType.KING, PhantomEnemy.KING_STEP_INTERVAL)
+	_phantom.compute_attack_cells(_get_blocked_cells(), _board_size)
+	_sync_phantom_visuals()
+	_sfx.play_enemy_spawn()
+	if _settings.screen_shake:
+		board_view.trigger_shake(5.0, 0.24)
+	board_view.spawn_sparks(chosen_cell, PhantomEnemy.get_enemy_color(PhantomEnemy.EnemyType.KING), 24)
+	board_view.show_arena_banner(
+		Loc.tr_pair("ЧЁРНЫЙ КОРОЛЬ!", "BLACK KING!"),
+		Loc.tr_pair("Босс 3 HP • Все направления • 0.5с!", "3 HP Boss • All 8 ways • 0.5s!")
+	)
 
 
 func _try_kill_phantom_at_player() -> bool:
 	if _phantom == null or _phantom.cell != _player_cell:
 		return false
 
+	# Мини-босс Чёрный Король (3 HP): при 1-м и 2-м ударе телепортируется + вспышка +2 хода!
+	if _phantom.enemy_type == PhantomEnemy.EnemyType.KING and _phantom.hp > 1:
+		_phantom.hp -= 1
+		_moves_left_for_coin = mini(_moves_left_for_coin + 2, _get_max_moves_without_coin())
+		_hitstop_timer = 0.055
+		_sfx.play_king_hit()
+		_vibrate(48)
+		if _settings.screen_shake:
+			board_view.trigger_shake(5.5, 0.18)
+		var old_burst: Array[Vector2i] = _phantom.attack_cells.duplicate()
+		board_view.flash_strike(old_burst, false)
+		board_view.spawn_obsidian_shards(_player_cell, 14)
+		board_view.spawn_sparks(_player_cell, Color(1.0, 0.78, 0.24, 1.0), 14)
+		board_view.spawn_score_popup(
+			_player_cell,
+			Loc.tr_pair("HP %d/%d +2х!", "HP %d/%d +2m!") % [_phantom.hp, _phantom.max_hp],
+			Color(1.0, 0.78, 0.24, 1.0)
+		)
+		# Телепортация Короля на безопасную дальнюю клетку
+		var tp_far: Array[Vector2i] = []
+		var tp_any: Array[Vector2i] = []
+		var blocked: Array[Vector2i] = _get_blocked_cells()
+		for y: int in range(_board_size):
+			for x: int in range(_board_size):
+				var c: Vector2i = Vector2i(x, y)
+				if c == _player_cell or blocked.has(c) or _find_coin_index(c) != -1:
+					continue
+				if _artifact != null and _artifact.cell == c:
+					continue
+				tp_any.append(c)
+				if absi(c.x - _player_cell.x) + absi(c.y - _player_cell.y) >= 3:
+					tp_far.append(c)
+		var tp_pool: Array[Vector2i] = tp_far if not tp_far.is_empty() else tp_any
+		if not tp_pool.is_empty():
+			_phantom.cell = tp_pool[_rng.randi_range(0, tp_pool.size() - 1)]
+		_phantom.attack_duration = PhantomEnemy.KING_STEP_INTERVAL
+		_phantom.attack_timer = PhantomEnemy.KING_STEP_INTERVAL
+		_phantom.compute_attack_cells(blocked, _board_size)
+		_sync_phantom_visuals()
+		return true
+
+	var killed_type: PhantomEnemy.EnemyType = _phantom.enemy_type
 	var reward: int = _phantom.get_kill_reward()
 	var col: Color = Color(1.0, 0.84, 0.28, 1.0)
 	_score += reward
 	_moves_left_for_coin = mini(_moves_left_for_coin + 2, _get_max_moves_without_coin())
 	_check_and_save_best_score()
+	_update_atmosphere()
 
 	_phantom = null
 	_phantom_respawn_timer = PHANTOM_RESPAWN_COOLDOWN
@@ -2644,39 +3174,59 @@ func _try_kill_phantom_at_player() -> bool:
 	_sfx.play_enemy_kill()
 	_vibrate(50)
 	if _settings.screen_shake:
-		board_view.trigger_shake(4.8, 0.16)
-	board_view.spawn_obsidian_shards(_player_cell, 18)
-	board_view.spawn_sparks(_player_cell, col, 10)
+		board_view.trigger_shake(6.2 if killed_type == PhantomEnemy.EnemyType.KING else 4.8, 0.20)
+	board_view.spawn_obsidian_shards(_player_cell, 24 if killed_type == PhantomEnemy.EnemyType.KING else 18)
+	board_view.spawn_sparks(_player_cell, col, 16 if killed_type == PhantomEnemy.EnemyType.KING else 10)
 	board_view.spawn_score_popup(_player_cell, Loc.tr_pair("+%d +2х!", "+%d +2m!") % reward, col)
+
+	if killed_type == PhantomEnemy.EnemyType.QUEEN:
+		_try_unlock_achievement("kill_queen")
+	elif killed_type == PhantomEnemy.EnemyType.KING:
+		_sfx.play_expand()
+		_spawn_guaranteed_artifact()
+		board_view.show_arena_banner(
+			Loc.tr_pair("КОРОЛЬ ПОВЕРЖЕН!", "KING SLAIN!"),
+			Loc.tr_pair("+100 очк. + Руна в награду!", "+100 pts + Bonus Rune!")
+		)
+		_try_unlock_achievement("kill_king")
+
+	# Дуэль: Пинг-понг врагов! При убийстве враг (случайного типа, кроме Короля) спавнится у соперника!
+	if _is_duel and _opponent_alive:
+		var non_king: Array[PhantomEnemy.EnemyType] = PhantomEnemy.get_non_king_spawn_types()
+		var next_type: PhantomEnemy.EnemyType = non_king[_rng.randi_range(0, non_king.size() - 1)]
+		if _duel_is_host:
+			_duel_enemy_owner = "guest"
+		_duel.send_duel_event("enemy_transfer", {"enemy_type": int(next_type)})
+		board_view.spawn_score_popup(_player_cell + Vector2i(0, -1), Loc.tr_pair("ВРАГ → СОПЕРНИКУ!", "SENT TO RIVAL!"), Color(1.0, 0.42, 0.36, 1.0))
+
+	if not _is_runner:
+		_check_king_boss_spawn()
 	return true
 
 
 func _try_spawn_phantom() -> void:
 	if _phantom != null:
 		return
-
-	var types: Array[PhantomEnemy.EnemyType] = [
-		PhantomEnemy.EnemyType.ROOK,
-		PhantomEnemy.EnemyType.BISHOP,
-		PhantomEnemy.EnemyType.KNIGHT,
-		PhantomEnemy.EnemyType.PAWN,
-	]
+	var types: Array[PhantomEnemy.EnemyType] = PhantomEnemy.get_non_king_spawn_types()
 	var chosen_type: PhantomEnemy.EnemyType = types[_rng.randi_range(0, types.size() - 1)]
+	_spawn_specific_phantom(chosen_type, Loc.tr_pair("ВРАГ!", "ENEMY!"))
 
+
+func _spawn_specific_phantom(chosen_type: PhantomEnemy.EnemyType, popup_text: String) -> void:
+	var blocked: Array[Vector2i] = _get_blocked_cells()
 	if chosen_type == PhantomEnemy.EnemyType.PAWN:
 		var clear_cols: Array[int] = _find_clear_pawn_columns()
 		if not clear_cols.is_empty():
 			var col_x: int = clear_cols[_rng.randi_range(0, clear_cols.size() - 1)]
 			var spawn_cell: Vector2i = Vector2i(col_x, _board_size - 1)
 			_phantom = PhantomEnemy.new(spawn_cell, PhantomEnemy.EnemyType.PAWN, PhantomEnemy.PAWN_STEP_INTERVAL)
-			_phantom.compute_attack_cells(_wall_cells, _board_size)
+			_phantom.compute_attack_cells(blocked, _board_size)
 			_sync_phantom_visuals()
 			board_view.spawn_sparks(spawn_cell, PhantomEnemy.get_enemy_color(PhantomEnemy.EnemyType.PAWN), 14)
 			board_view.spawn_score_popup(spawn_cell, Loc.tr_pair("ПЕШКА!", "PAWN!"), PhantomEnemy.get_enemy_color(PhantomEnemy.EnemyType.PAWN))
-			_sfx.play_wave_tick(0)
+			_sfx.play_enemy_spawn()
 			_send_duel_snapshot()
 			return
-		# Если ни одного полностью свободного столбца нет, выберем другую фигуру
 		var alt: Array[PhantomEnemy.EnemyType] = [
 			PhantomEnemy.EnemyType.ROOK,
 			PhantomEnemy.EnemyType.BISHOP,
@@ -2688,7 +3238,7 @@ func _try_spawn_phantom() -> void:
 	for y: int in range(_board_size):
 		for x: int in range(_board_size):
 			var c: Vector2i = Vector2i(x, y)
-			if c == _player_cell or _wall_cells.has(c) or _find_coin_index(c) != -1:
+			if c == _player_cell or blocked.has(c) or _find_coin_index(c) != -1:
 				continue
 			if _artifact != null and _artifact.cell == c:
 				continue
@@ -2701,13 +3251,13 @@ func _try_spawn_phantom() -> void:
 		return
 
 	var chosen_cell: Vector2i = candidates[_rng.randi_range(0, candidates.size() - 1)]
-	var dur: float = HazardDirector.get_warning_duration(_score, _is_blitz)
+	var dur: float = RunnerDirector.get_warning_duration(_runner_rows_traveled) if _is_runner else HazardDirector.get_warning_duration(_score, _is_blitz)
 	_phantom = PhantomEnemy.new(chosen_cell, chosen_type, dur)
-	_phantom.compute_attack_cells(_wall_cells, _board_size)
+	_phantom.compute_attack_cells(blocked, _board_size)
 	_sync_phantom_visuals()
 	board_view.spawn_sparks(chosen_cell, PhantomEnemy.get_enemy_color(chosen_type), 16)
-	board_view.spawn_score_popup(chosen_cell, Loc.tr_pair("ВРАГ!", "ENEMY!"), PhantomEnemy.get_enemy_color(chosen_type))
-	_sfx.play_wave_tick(0)
+	board_view.spawn_score_popup(chosen_cell, popup_text, PhantomEnemy.get_enemy_color(chosen_type))
+	_sfx.play_enemy_spawn()
 	_send_duel_snapshot()
 
 
@@ -2768,7 +3318,7 @@ func _resolve_phantom_turn() -> void:
 		_phantom.enemy_type = PhantomEnemy.EnemyType.QUEEN
 		_phantom.attack_duration = PhantomEnemy.QUEEN_ATTACK_INTERVAL
 		_phantom.attack_timer = PhantomEnemy.QUEEN_ATTACK_INTERVAL
-		_sfx.play_expand()
+		_sfx.play_pawn_promote()
 		_vibrate(50)
 		board_view.spawn_sparks(_phantom.cell, Color(1.0, 0.24, 0.56, 1.0), 22)
 		board_view.show_arena_banner(
@@ -2792,12 +3342,15 @@ func _reset_phantom_timer() -> void:
 		next_dur = PhantomEnemy.PAWN_STEP_INTERVAL
 	elif _phantom.enemy_type == PhantomEnemy.EnemyType.QUEEN:
 		next_dur = PhantomEnemy.QUEEN_ATTACK_INTERVAL
+	elif _phantom.enemy_type == PhantomEnemy.EnemyType.KING:
+		next_dur = PhantomEnemy.KING_STEP_INTERVAL
 	_phantom.attack_duration = next_dur
 	_phantom.attack_timer = next_dur
 
 
 func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 	_app_state = AppState.GAME_OVER
+	_sfx.set_low_moves_heartbeat(false)
 	_check_and_save_best_score()
 	var mode_tag: String = "Забег" if _is_runner else ("Блиц" if _is_blitz else "Классика")
 	if not _is_duel:
@@ -2976,7 +3529,10 @@ func _refresh_state(animate_move: bool) -> void:
 		_update_duel_top_bar()
 	var edge_danger: bool = _is_runner and (_player_cell.y == _board_size - 1)
 	var move_danger: bool = (_moves_left_for_coin <= 1)
-	dungeon_backdrop.set_low_moves_danger(_app_state == AppState.PLAYING and not _is_modal_open() and (edge_danger or move_danger))
+	var in_active_play: bool = (_app_state == AppState.PLAYING) and not _is_modal_open()
+	dungeon_backdrop.set_low_moves_danger(in_active_play and (edge_danger or move_danger))
+	_sfx.set_low_moves_heartbeat(in_active_play and move_danger)
+	board_view.set_fire_curse_active(_fire_curse_timer > 0.0)
 
 
 func _update_duel_top_bar() -> void:
@@ -2997,6 +3553,8 @@ func _update_duel_top_bar() -> void:
 		duel_moves_label.add_theme_color_override("font_color", Color(0.96, 0.80, 0.28, 1.0))
 
 	var buff_parts: Array[String] = []
+	if _fire_curse_timer > 0.0:
+		buff_parts.append(Loc.tr_pair("ОГОНЬ:%.0fс", "FIRE:%.0fs") % _fire_curse_timer)
 	if _teleport_targeting:
 		buff_parts.append(Loc.tr_pair("ТЕЛЕПОРТ", "TELEPORT"))
 	if _has_shield:
@@ -3004,8 +3562,12 @@ func _update_duel_top_bar() -> void:
 	if _queen_timer > 0.0:
 		buff_parts.append(Loc.tr_pair("Ф:%.1fс", "Q:%.1fs") % _queen_timer)
 	if _slow_timer > 0.0 or _teleport_slow_timer > 0.0:
-		buff_parts.append("-%d%%" % roundi((1.0 - _get_hazard_time_scale()) * 100.0))
+		buff_parts.append("-%d%%" % roundi((1.0 - (_get_hazard_time_scale() / (FIRE_CURSE_SPEED_MULT if _fire_curse_timer > 0.0 else 1.0))) * 100.0))
 	duel_buff_label.text = Loc.tr_pair("Бафф: ", "Buff: ") + (" ".join(buff_parts) if not buff_parts.is_empty() else "—")
+	duel_buff_label.add_theme_color_override(
+		"font_color",
+		Color(1.0, 0.38, 0.20, 1.0) if _fire_curse_timer > 0.0 else Color(0.42, 0.9, 0.96, 1.0)
+	)
 
 	duel_opp_label.text = Loc.tr_pair("ВРАГ: %d", "RIVAL: %d") % _opponent_score
 	duel_opp_status_label.text = (
