@@ -180,6 +180,7 @@ enum HazardPhase {
 @onready var achievements_title_label: Label = $AchievementsOverlay/Center/Panel/Margin/VBox/AchievementsTitle
 @onready var ach_list_box: VBoxContainer = $AchievementsOverlay/Center/Panel/Margin/VBox/Columns/AchCol/AchListBox
 @onready var skins_list_box: VBoxContainer = $AchievementsOverlay/Center/Panel/Margin/VBox/Columns/SkinsCol/SkinsListBox
+@onready var skin_fx_label: Label = $AchievementsOverlay/Center/Panel/Margin/VBox/SkinFxLabel
 @onready var achievements_back_button: Button = $AchievementsOverlay/Center/Panel/Margin/VBox/AchievementsBackButton
 
 var _settings: SettingsManager = SettingsManager.new()
@@ -1393,6 +1394,7 @@ func _send_duel_snapshot() -> void:
 		"sh": _has_shield,
 		"sl": (_slow_timer > 0.0) or (_teleport_slow_timer > 0.0),
 		"fc": _fire_curse_timer > 0.0,
+		"sk": _settings.equipped_skin,
 		"sc": _score,
 		"cb": maxi(_combo, 1),
 		"ml": _moves_left_for_coin,
@@ -1474,6 +1476,9 @@ func _on_opponent_state_received(data: Dictionary) -> void:
 		opponent_board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
 
 	opponent_board_view.set_fire_curse_active(bool(data.get("fc", false)))
+	var opp_skin: String = String(data.get("sk", "classic"))
+	if opponent_board_view._current_skin != opp_skin:
+		opponent_board_view.set_player_skin(opp_skin)
 
 	var raw_wv: Variant = data.get("wv", {})
 	if raw_wv is Dictionary and not (raw_wv as Dictionary).is_empty():
@@ -1624,6 +1629,11 @@ func _populate_achievements_ui() -> void:
 			btn.modulate = Color(0.66, 0.66, 0.74, 0.68)
 
 		skins_list_box.add_child(btn)
+
+	var active_meta: Dictionary = SettingsManager.get_skin_meta(_settings.equipped_skin)
+	var fx_desc: String = String(active_meta.get("en_fx" if Loc.is_en() else "ru_fx", ""))
+	skin_fx_label.text = Loc.tr_pair("Эффект: %s", "Skin FX: %s") % fx_desc
+	skin_fx_label.add_theme_color_override("font_color", board_view.get_skin_fx_color(Color(0.84, 0.88, 0.96, 1.0)))
 
 
 func _select_skin(skin_id: String) -> void:
@@ -2093,7 +2103,7 @@ func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 	_sfx.play_shift(_current_piece)
 	_vibrate(14)
 	board_view.trigger_transform_bounce()
-	board_view.spawn_sparks(_player_cell, ChessRules.get_piece_color(_current_piece), 8)
+	board_view.spawn_sparks(_player_cell, board_view.get_skin_fx_color(ChessRules.get_piece_color(_current_piece)), 10)
 	_refresh_state(false)
 	_send_duel_snapshot()
 

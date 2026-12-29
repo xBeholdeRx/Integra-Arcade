@@ -1585,6 +1585,14 @@ text = "ОБЛИКИ БЕЛЫХ ФИГУР"
 layout_mode = 2
 theme_override_constants/separation = 4
 
+[node name="SkinFxLabel" type="Label" parent="AchievementsOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.84, 0.88, 0.96, 1)
+theme_override_font_sizes/font_size = 10
+text = "Эффект облика: Классический мраморный облик"
+horizontal_alignment = 1
+autowrap_mode = 3
+
 [node name="AchievementsBackButton" type="Button" parent="AchievementsOverlay/Center/Panel/Margin/VBox"]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2

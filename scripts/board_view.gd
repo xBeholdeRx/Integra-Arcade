@@ -433,17 +433,102 @@ func set_board_state(
 
 func _spawn_dash_afterimages(from_pos: Vector2, to_pos: Vector2, piece: ChessRules.PieceType) -> void:
 	var piece_col: Color = ChessRules.get_piece_color(piece)
-	for step: int in range(3):
-		var t: float = float(step) / 3.0
+	var steps: int = 3
+	var trail_col: Color = piece_col
+	var base_life: float = 0.14
+	var trail_style: String = _current_skin
+
+	match _current_skin:
+		"bone":
+			steps = 3
+			trail_col = Color(0.86, 0.74, 0.52, 1.0)
+			base_life = 0.17
+		"gilded":
+			steps = 4
+			trail_col = Color(1.0, 0.84, 0.28, 1.0)
+			base_life = 0.20
+		"moonstone":
+			steps = 5
+			trail_col = Color(0.45, 0.90, 1.0, 1.0)
+			base_life = 0.24
+		"silver":
+			steps = 4
+			trail_col = Color(0.68, 0.90, 1.0, 1.0)
+			base_life = 0.16
+		"alabaster":
+			steps = 4
+			trail_col = Color(0.84, 0.42, 1.0, 1.0)
+			base_life = 0.22
+
+	for step: int in range(steps):
+		var t: float = float(step) / float(maxi(steps, 1))
 		var pos: Vector2 = from_pos.lerp(to_pos, t)
-		var life: float = 0.12 + t * 0.06
+		var life: float = base_life + t * 0.08
 		_afterimages.append({
 			"pos": pos,
 			"piece": piece,
-			"color": piece_col,
+			"color": trail_col,
+			"style": trail_style,
 			"life": life,
 			"max_life": life,
 		})
+
+	# Уникальные частицы остаточного следа и приземления для каждого скина!
+	if _current_skin != "classic":
+		_spawn_skin_trail_particles(from_pos, to_pos)
+
+
+func _spawn_skin_trail_particles(from_pos: Vector2, to_pos: Vector2) -> void:
+	var segs: int = 5 if _current_skin == "moonstone" or _current_skin == "alabaster" else 4
+	for i: int in range(1, segs + 1):
+		var t: float = float(i) / float(segs + 1)
+		var p: Vector2 = from_pos.lerp(to_pos, t) + Vector2(_shake_rng.randf_range(-5.0, 5.0), _shake_rng.randf_range(-5.0, 5.0))
+		var col: Color = Color.WHITE
+		var vel: Vector2 = Vector2(_shake_rng.randf_range(-18.0, 18.0), _shake_rng.randf_range(-28.0, -6.0))
+		var sz: float = 2.0
+		var life: float = _shake_rng.randf_range(0.24, 0.44)
+		match _current_skin:
+			"bone":
+				col = Color(0.38, 0.62, 0.32, 1.0) if (i % 2 == 0) else Color(0.84, 0.74, 0.54, 1.0)
+				vel = Vector2(_shake_rng.randf_range(-16.0, 16.0), _shake_rng.randf_range(-12.0, 12.0))
+			"gilded":
+				col = Color(1.0, 0.90, 0.42, 1.0) if (i % 3 != 0) else Color(0.98, 0.24, 0.42, 1.0)
+				sz = 2.0 if i % 2 == 0 else 3.0
+			"moonstone":
+				col = Color(0.75, 0.97, 1.0, 1.0) if (i % 2 == 0) else Color(0.32, 0.82, 1.0, 1.0)
+				vel = Vector2(_shake_rng.randf_range(-12.0, 12.0), _shake_rng.randf_range(-34.0, -14.0))
+				life = _shake_rng.randf_range(0.30, 0.54)
+			"silver":
+				col = Color(0.95, 0.98, 1.0, 1.0) if (i % 2 == 0) else Color(0.28, 0.78, 1.0, 1.0)
+				vel = (to_pos - from_pos).normalized() * _shake_rng.randf_range(24.0, 56.0)
+				life = _shake_rng.randf_range(0.16, 0.30)
+			"alabaster":
+				col = Color(0.92, 0.52, 1.0, 1.0) if (i % 2 == 0) else Color(0.68, 0.32, 0.98, 1.0)
+				vel = Vector2(_shake_rng.randf_range(-16.0, 16.0), _shake_rng.randf_range(-32.0, -12.0))
+				life = _shake_rng.randf_range(0.32, 0.52)
+		_sparks.append({
+			"pos": p,
+			"vel": vel,
+			"color": col,
+			"size": sz,
+			"life": life,
+			"max_life": life,
+		})
+
+
+func get_skin_fx_color(fallback: Color) -> Color:
+	match _current_skin:
+		"bone":
+			return Color(0.86, 0.76, 0.54, 1.0)
+		"gilded":
+			return Color(1.0, 0.84, 0.30, 1.0)
+		"moonstone":
+			return Color(0.48, 0.92, 1.0, 1.0)
+		"silver":
+			return Color(0.55, 0.86, 1.0, 1.0)
+		"alabaster":
+			return Color(0.86, 0.44, 1.0, 1.0)
+	return fallback
 
 
 func set_warning_progress(progress: float) -> void:
@@ -1227,17 +1312,28 @@ func _on_world_drawer_draw() -> void:
 		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, 24.0, 3.0), Color(0.06, 0.05, 0.08, 0.92), true)
 		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, roundf(24.0 * _phantom_progress), 3.0), ph_col, true)
 
-	# 10. Призрачный шлейф рывка игрока (afterimage)
+	# 10. Призрачный шлейф рывка игрока (уникальный остаточный след для каждого скина!)
 	for ghost: Dictionary in _afterimages:
 		var g_ratio: float = clampf(float(ghost["life"]) / float(ghost["max_life"]), 0.0, 1.0)
 		var g_tex: Texture2D = _tex_pieces.get(ghost["piece"]) as Texture2D
 		if g_tex != null:
 			var g_pos: Vector2 = ghost["pos"] as Vector2
 			var g_col: Color = ghost["color"] as Color
-			var tint: Color = Color(g_col.r, g_col.g, g_col.b, g_ratio * 0.42)
+			var g_style: String = String(ghost.get("style", "classic"))
+			var alpha_mult: float = 0.56 if (g_style == "moonstone" or g_style == "alabaster" or g_style == "gilded") else 0.44
+			var tint: Color = Color(g_col.r, g_col.g, g_col.b, g_ratio * alpha_mult)
 			d.draw_texture_rect(g_tex, Rect2(g_pos.x - 16.0, g_pos.y - 16.0, float(TILE_SIZE), float(TILE_SIZE)), false, tint)
+			if g_style == "silver":
+				# Резкие горизонтальные хромовые штрихи скорости у Серебра Паладина
+				d.draw_rect(Rect2(g_pos.x - 11.0, g_pos.y - 3.0, 22.0, 1.0), Color(0.95, 0.99, 1.0, g_ratio * 0.72), true)
+				d.draw_rect(Rect2(g_pos.x - 8.0, g_pos.y + 4.0, 16.0, 1.0), Color(0.40, 0.85, 1.0, g_ratio * 0.65), true)
+			elif g_style == "gilded":
+				d.draw_rect(Rect2(g_pos.x - 1.0, g_pos.y - 1.0, 2.0, 2.0), Color(1.0, 0.96, 0.68, g_ratio * 0.85), true)
+			elif g_style == "alabaster":
+				d.draw_rect(Rect2(g_pos.x - 3.0, g_pos.y, 6.0, 1.0), Color(0.95, 0.60, 1.0, g_ratio * 0.65), true)
+				d.draw_rect(Rect2(g_pos.x, g_pos.y - 3.0, 1.0, 6.0), Color(0.95, 0.60, 1.0, g_ratio * 0.65), true)
 
-	# 11. Контактная тень + Мягкий свет под белой фигурой игрока + Фигура (ровно посажена на пьедестал!)
+	# 11. Контактная тень + аура скина + фигура игрока + живые блики/орбиты скина!
 	var player_visual: Vector2 = _cell_to_board_center(_player_cell) + _player_dash_offset
 	var idle_bob: float = 0.0 if _is_game_over else (0.0 if sin(_anim_time * 3.4) < 0.35 else -1.0)
 	d.draw_rect(
@@ -1250,6 +1346,8 @@ func _on_world_drawer_draw() -> void:
 		Color(0.0, 0.0, 0.015, 0.42),
 		true
 	)
+	if not _is_game_over:
+		_draw_skin_under_fx(d, player_visual)
 	if _player_piece == ChessRules.PieceType.QUEEN and not _is_game_over:
 		var qglow: float = 0.24 + 0.12 * sin(_anim_time * 8.0)
 		d.draw_rect(
@@ -1266,6 +1364,8 @@ func _on_world_drawer_draw() -> void:
 		)
 		var tint: Color = Color(1.0, 0.32, 0.32, 1.0) if _is_game_over else Color.WHITE
 		d.draw_texture_rect(piece_tex, Rect2(top_left.x, top_left.y, draw_size, draw_size), false, tint)
+	if not _is_game_over:
+		_draw_skin_over_fx(d, player_visual, idle_bob)
 	if _has_shield and not _is_game_over:
 		var sa: float = 0.72 + 0.25 * sin(_anim_time * 6.5)
 		var scol: Color = Color(0.32, 0.86, 1.0, sa)
@@ -1369,6 +1469,79 @@ func _on_overlay_drawer_draw() -> void:
 			12 if _pixel_font != null else 12,
 			sub_col
 		)
+
+
+func _draw_skin_under_fx(canvas: CanvasItem, center: Vector2) -> void:
+	match _current_skin:
+		"bone":
+			# Тёплое мягкое пыльное свечение у цоколя
+			var ba: float = 0.14 + 0.06 * sin(_anim_time * 3.0)
+			canvas.draw_rect(Rect2(roundf(center.x - 11.0), roundf(center.y + 8.0), 22.0, 6.0), Color(0.55, 0.72, 0.40, ba), true)
+		"gilded":
+			# Королевское золотое сияние на плите
+			var ga: float = 0.16 + 0.08 * sin(_anim_time * 4.5)
+			canvas.draw_rect(Rect2(roundf(center.x - 13.0), roundf(center.y - 13.0), 26.0, 26.0), Color(1.0, 0.84, 0.28, ga), true)
+		"moonstone":
+			# Ледяная сапфирово-голубая кристальная аура под фигурой
+			var ma: float = 0.20 + 0.10 * sin(_anim_time * 5.2)
+			canvas.draw_rect(Rect2(roundf(center.x - 14.0), roundf(center.y - 14.0), 28.0, 28.0), Color(0.28, 0.84, 1.0, ma), true)
+			canvas.draw_rect(Rect2(roundf(center.x - 13.0), roundf(center.y - 13.0), 26.0, 26.0), Color(0.68, 0.96, 1.0, ma * 1.4), false, 1.0)
+		"silver":
+			# Холодный лазурно-стальной отблеск под ногами
+			var sa: float = 0.15 + 0.07 * sin(_anim_time * 5.5)
+			canvas.draw_rect(Rect2(roundf(center.x - 12.0), roundf(center.y + 7.0), 24.0, 7.0), Color(0.45, 0.84, 1.0, sa), true)
+		"alabaster":
+			# Пульсирующие фиолетовые рунические уголки на плите под фигурой
+			var aa: float = 0.45 + 0.30 * sin(_anim_time * 6.0)
+			canvas.draw_rect(Rect2(roundf(center.x - 13.0), roundf(center.y - 13.0), 26.0, 26.0), Color(0.76, 0.30, 1.0, 0.14), true)
+			_draw_corner_brackets(canvas, Vector2(roundf(center.x - 16.0), roundf(center.y - 16.0)), 2.0, 4.0, Color(0.88, 0.48, 1.0, aa))
+
+
+func _draw_skin_over_fx(canvas: CanvasItem, center: Vector2, idle_bob: float) -> void:
+	match _current_skin:
+		"bone":
+			# Медленно поднимающиеся пылинки/споры мха у основания
+			for i: int in range(2):
+				var t: float = fposmod(_anim_time * 0.65 + float(i) * 0.5, 1.0)
+				var px: float = roundf(center.x + (-9.0 if i == 0 else 8.0) + sin(_anim_time * 2.5 + float(i) * 2.0) * 2.0)
+				var py: float = roundf(center.y + 11.0 - t * 14.0)
+				var col: Color = Color(0.45, 0.75, 0.38, (1.0 - t) * 0.85) if i == 0 else Color(0.92, 0.84, 0.65, (1.0 - t) * 0.75)
+				canvas.draw_rect(Rect2(px, py, 2.0, 2.0), col, true)
+		"gilded":
+			# Периодический 4-лучевой золотой звёздный блик на короне/рубине!
+			var cycle: float = fposmod(_anim_time * 0.9, 1.6)
+			if cycle < 0.55:
+				var gl: float = sin((cycle / 0.55) * PI)
+				var sx: float = roundf(center.x - 4.0)
+				var sy: float = roundf(center.y - 7.0 + idle_bob)
+				canvas.draw_rect(Rect2(sx - 2.0, sy, 5.0, 1.0), Color(1.0, 0.96, 0.72, gl * 0.95), true)
+				canvas.draw_rect(Rect2(sx, sy - 2.0, 1.0, 5.0), Color(1.0, 0.96, 0.72, gl * 0.95), true)
+				canvas.draw_rect(Rect2(sx, sy, 1.0, 1.0), Color(1.0, 1.0, 1.0, gl), true)
+		"moonstone":
+			# 3 орбитирующих ледяных кристаллика вокруг фигуры
+			for i: int in range(3):
+				var ang: float = _anim_time * 2.4 + float(i) * (TAU / 3.0)
+				var mx: float = roundf(center.x + cos(ang) * 12.0)
+				var my: float = roundf(center.y + sin(ang) * 7.0 + idle_bob)
+				var col: Color = Color(0.95, 1.0, 1.0, 0.92) if i == 0 else Color(0.42, 0.92, 1.0, 0.85)
+				canvas.draw_rect(Rect2(mx, my, 2.0, 2.0), col, true)
+		"silver":
+			# Пробегающий по диагонали металлический блик-полоска
+			var sweep: float = fposmod(_anim_time * 0.85, 2.2)
+			if sweep < 0.36:
+				var st: float = sweep / 0.36
+				var sx: float = roundf(center.x - 8.0 + st * 15.0)
+				var sy: float = roundf(center.y - 9.0 + st * 14.0 + idle_bob)
+				canvas.draw_rect(Rect2(sx, sy, 3.0, 2.0), Color(1.0, 1.0, 1.0, 0.92), true)
+				canvas.draw_rect(Rect2(sx - 2.0, sy + 2.0, 2.0, 2.0), Color(0.55, 0.92, 1.0, 0.72), true)
+		"alabaster":
+			# 2 орбитирующих светящихся фиолетово-маджентовых рунических огня!
+			for i: int in range(2):
+				var ang: float = _anim_time * 3.1 + float(i) * PI
+				var ax: float = roundf(center.x + cos(ang) * 11.5)
+				var ay: float = roundf(center.y + sin(ang) * 8.0 - 1.0 + idle_bob)
+				canvas.draw_rect(Rect2(ax - 1.0, ay - 1.0, 4.0, 4.0), Color(0.82, 0.28, 1.0, 0.38), true)
+				canvas.draw_rect(Rect2(ax, ay, 2.0, 2.0), Color(1.0, 0.78, 1.0, 0.98), true)
 
 
 func _draw_corner_brackets(canvas: CanvasItem, tile_pos: Vector2, inset: float, length: float, color: Color) -> void:
