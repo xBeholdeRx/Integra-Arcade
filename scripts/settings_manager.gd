@@ -15,6 +15,7 @@ var sfx_muted: bool = false
 var screen_shake: bool = true
 var vibration: bool = true
 var fullscreen: bool = false
+var language: String = "ru"
 
 var key_rook: int = KEY_1
 var key_bishop: int = KEY_2
@@ -35,6 +36,10 @@ func load_all() -> void:
 	screen_shake = bool(config.get_value("video", "screen_shake", true))
 	vibration = bool(config.get_value("video", "vibration", true))
 	fullscreen = bool(config.get_value("video", "fullscreen", false))
+	language = String(config.get_value("general", "language", "ru"))
+	if language != "ru" and language != "en":
+		language = "ru"
+	Loc.set_language(language)
 
 	key_rook = int(config.get_value("controls", "key_rook", KEY_1))
 	key_bishop = int(config.get_value("controls", "key_bishop", KEY_2))
@@ -59,6 +64,7 @@ func save_all() -> void:
 	config.set_value("video", "screen_shake", screen_shake)
 	config.set_value("video", "vibration", vibration)
 	config.set_value("video", "fullscreen", fullscreen)
+	config.set_value("general", "language", language)
 
 	config.set_value("controls", "key_rook", key_rook)
 	config.set_value("controls", "key_bishop", key_bishop)
@@ -123,6 +129,8 @@ func reset_settings_to_defaults() -> void:
 	screen_shake = true
 	vibration = true
 	fullscreen = false
+	language = "ru"
+	Loc.set_language(language)
 	key_rook = KEY_1
 	key_bishop = KEY_2
 	key_knight = KEY_3

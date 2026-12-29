@@ -115,10 +115,10 @@ static func sanitize_mode(mode: String) -> String:
 static func get_mode_title(mode: String) -> String:
 	match mode:
 		MODE_BLITZ:
-			return "Блиц"
+			return Loc.tr_pair("Блиц", "Blitz")
 		MODE_RUNNER:
-			return "Забег"
-	return "Классика"
+			return Loc.tr_pair("Забег", "Runner")
+	return Loc.tr_pair("Классика", "Classic")
 
 
 func _setup_beacon(port: int) -> void:

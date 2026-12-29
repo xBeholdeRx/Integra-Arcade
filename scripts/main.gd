@@ -146,6 +146,7 @@ enum HazardPhase {
 @onready var pause_menu_button: Button = $PauseOverlay/Center/Panel/Margin/VBox/PauseMenuButton
 
 @onready var settings_overlay: Control = $SettingsOverlay
+@onready var lang_toggle_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/LangRow/LangToggleButton
 @onready var volume_label: Label = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/VolumeLabel
 @onready var volume_slider: HSlider = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/VolumeSlider
 @onready var music_label: Label = $SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/MusicLabel
@@ -265,13 +266,10 @@ func _ready() -> void:
 	if _is_mobile:
 		fullscreen_check.visible = false
 		settings_right_col.visible = false
-		settings_back_button.text = "Назад"
-		duel_lobby_back_btn.text = "Назад"
-		leaderboard_back_button.text = "Назад"
-		how_to_back_button.text = "Понятно!"
 	else:
 		vibration_check.visible = false
 
+	_apply_localization()
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_on_viewport_size_changed()
 	_prepare_board_for_new_run(false)
@@ -365,6 +363,7 @@ func _connect_signals() -> void:
 	pause_settings_button.pressed.connect(_open_settings)
 	pause_menu_button.pressed.connect(_enter_main_menu)
 
+	lang_toggle_button.pressed.connect(_on_language_toggled)
 	volume_slider.value_changed.connect(_on_volume_changed)
 	music_slider.value_changed.connect(_on_music_changed)
 	mute_check.toggled.connect(_on_mute_toggled)
@@ -475,7 +474,7 @@ func _process(delta: float) -> void:
 	if buff_hud_dirty:
 		_update_buff_hint()
 		if _queen_timer > 0.0:
-			form_label.text = "Ферзь: %.1fс" % _queen_timer
+			form_label.text = Loc.tr_pair("Ферзь: %.1fс", "Queen: %.1fs") % _queen_timer
 		if _is_duel:
 			_update_duel_top_bar()
 
@@ -764,18 +763,30 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 		_generate_runner_lookahead_row()
 		board_view.set_runner_state(true, _pit_cells, 0.0, _runner_world_scroll, _runner_next_walls, _runner_next_pits)
 		if _is_duel:
-			board_view.show_arena_banner("ДУЭЛЬ: ЗАБЕГ!", "Беги вверх и набери больше соперника!")
+			board_view.show_arena_banner(
+				Loc.tr_pair("ДУЭЛЬ: ЗАБЕГ!", "DUEL: RUNNER!"),
+				Loc.tr_pair("Беги вверх и набери больше соперника!", "Climb up and outscore your rival!")
+			)
 		else:
-			board_view.show_arena_banner("РЕЖИМ ЗАБЕГ!", "Беги вверх! Дорога ускоряется до 1.5x!")
+			board_view.show_arena_banner(
+				Loc.tr_pair("РЕЖИМ ЗАБЕГ!", "RUNNER MODE!"),
+				Loc.tr_pair("Беги вверх! Дорога ускоряется до 1.5x!", "Climb up! Road speeds up to 1.5x!")
+			)
 	else:
 		_wall_cells = ArenaPatterns.generate_walls(_arena_stage, _board_size, _player_cell, _rng)
 		for _i: int in range(TARGET_COIN_COUNT):
 			_spawn_coin()
 		if _is_duel:
 			var mode_title: String = DuelClient.get_mode_title(_active_duel_mode).to_upper()
-			board_view.show_arena_banner("ДУЭЛЬ: %s!" % mode_title, "Набери больше соперника!")
+			board_view.show_arena_banner(
+				Loc.tr_pair("ДУЭЛЬ: %s!", "DUEL: %s!") % mode_title,
+				Loc.tr_pair("Набери больше соперника!", "Outscore your opponent!")
+			)
 		elif _is_blitz:
-			board_view.show_arena_banner("РЕЖИМ БЛИЦ!", "Макс. скорость атак!")
+			board_view.show_arena_banner(
+				Loc.tr_pair("РЕЖИМ БЛИЦ!", "BLITZ MODE!"),
+				Loc.tr_pair("Макс. скорость атак!", "Max attack speed!")
+			)
 
 
 # ==================== ЛОКАЛЬНАЯ ДУЭЛЬ ПО WI-FI / ТОЧКЕ ДОСТУПА ====================
@@ -807,11 +818,17 @@ func _open_duel_lobby() -> void:
 	if OS.has_feature("web"):
 		create_room_btn.disabled = true
 		join_room_btn.disabled = true
-		duel_lobby_status.text = "Локальная дуэль по Wi-Fi работает в Android-приложении и на Windows-ПК."
+		duel_lobby_status.text = Loc.tr_pair(
+			"Локальная дуэль по Wi-Fi работает в Android-приложении и на Windows-ПК.",
+			"Local Wi-Fi Duel works in the Android app and on Windows PC."
+		)
 	else:
 		create_room_btn.disabled = false
 		join_room_btn.disabled = false
-		duel_lobby_status.text = "Выбери режим и создай игру, либо подключись к другу по Wi-Fi."
+		duel_lobby_status.text = Loc.tr_pair(
+			"Выбери режим и создай игру, либо подключись к другу по Wi-Fi.",
+			"Pick a mode and host a match, or join a friend on Wi-Fi."
+		)
 		_duel.start_lan_discovery()
 
 	_update_overlays()
@@ -829,7 +846,7 @@ func _on_create_room_pressed() -> void:
 	_sfx.play_ui_click()
 	found_host_btn.visible = false
 	room_code_display.text = "IP: ..."
-	duel_lobby_status.text = "Открываю комнату (%s)..." % DuelClient.get_mode_title(_selected_duel_mode)
+	duel_lobby_status.text = Loc.tr_pair("Открываю комнату (%s)...", "Opening room (%s)...") % DuelClient.get_mode_title(_selected_duel_mode)
 	_duel.host_lan_game(_selected_duel_mode)
 
 
@@ -844,18 +861,24 @@ func _on_join_room_pressed() -> void:
 	_sfx.play_ui_click()
 	var ip_str: String = join_code_edit.text.strip_edges()
 	if ip_str.is_empty():
-		duel_lobby_status.text = "Введи IP-адрес с экрана хоста (или дождись автопоиска)!"
+		duel_lobby_status.text = Loc.tr_pair(
+			"Введи IP-адрес с экрана хоста (или дождись автопоиска)!",
+			"Enter the host IP (or wait for auto-discovery)!"
+		)
 		return
 	_settings.duel_last_ip = ip_str
 	_settings.save_all()
-	duel_lobby_status.text = "Подключение к %s..." % ip_str
+	duel_lobby_status.text = Loc.tr_pair("Подключение к %s...", "Connecting to %s...") % ip_str
 	_duel.join_lan_game(ip_str)
 
 
 func _on_duel_host_started(local_ip: String, _port: int) -> void:
 	_sfx.play_powerup()
 	room_code_display.text = "IP: %s" % local_ip
-	duel_lobby_status.text = "Ждём друга (%s)! IP: %s (режим можно сменить выше)" % [
+	duel_lobby_status.text = Loc.tr_pair(
+		"Ждём друга (%s)! IP: %s (режим можно сменить выше)",
+		"Waiting for rival (%s)! IP: %s (mode can be changed above)"
+	) % [
 		DuelClient.get_mode_title(_selected_duel_mode),
 		local_ip,
 	]
@@ -868,17 +891,20 @@ func _on_lan_host_found(host_ip: String, _port: int, mode: String) -> void:
 	_discovered_host_ip = host_ip
 	_discovered_host_mode = mode
 	var mode_title: String = DuelClient.get_mode_title(mode)
-	found_host_btn.text = "Найдена игра [%s]: %s — ВОЙТИ!" % [mode_title, host_ip]
+	found_host_btn.text = Loc.tr_pair("Найдена игра [%s]: %s — ВОЙТИ!", "Game found [%s]: %s — JOIN!") % [mode_title, host_ip]
 	found_host_btn.visible = true
 	if join_code_edit.text.strip_edges().is_empty():
 		join_code_edit.text = host_ip
 	if is_new:
 		_sfx.play_powerup()
-		duel_lobby_status.text = "Найдена комната [%s] в Wi-Fi (%s)! Нажми зелёную кнопку выше." % [mode_title, host_ip]
+		duel_lobby_status.text = Loc.tr_pair(
+			"Найдена комната [%s] в Wi-Fi (%s)! Нажми зелёную кнопку выше.",
+			"Found [%s] room on Wi-Fi (%s)! Tap the green button above."
+		) % [mode_title, host_ip]
 
 
 func _on_duel_error(message: String) -> void:
-	duel_lobby_status.text = "Ошибка: %s" % message
+	duel_lobby_status.text = Loc.tr_pair("Ошибка: %s", "Error: %s") % message
 	if _duel_lobby_open and not OS.has_feature("web"):
 		_duel.start_lan_discovery()
 
@@ -941,13 +967,13 @@ func _on_duel_rematch_pressed() -> void:
 	_sfx.play_ui_click()
 	_duel_rematch_sent = true
 	duel_rematch_button.disabled = true
-	duel_rematch_status.text = "Ждём подтверждения реванша от соперника..."
+	duel_rematch_status.text = Loc.tr_pair("Ждём подтверждения реванша от соперника...", "Waiting for rival to accept rematch...")
 	_duel.send_rematch()
 
 
 func _on_opponent_rematch_ready() -> void:
 	if _app_state == AppState.GAME_OVER and _is_duel:
-		duel_rematch_status.text = "Соперник готов к реваншу! Нажми «Реванш»."
+		duel_rematch_status.text = Loc.tr_pair("Соперник готов к реваншу! Нажми «Реванш».", "Rival is ready! Press Rematch.")
 
 
 func _on_opponent_died(opp_score: int, reason: String) -> void:
@@ -965,9 +991,15 @@ func _on_opponent_died(opp_score: int, reason: String) -> void:
 		_sfx.play_powerup()
 		_vibrate(40)
 		if _score > _opponent_score:
-			board_view.show_arena_banner("СОПЕРНИК ВЫБЫЛ!", "Ты ведёшь! (%d > %d)" % [_score, _opponent_score])
+			board_view.show_arena_banner(
+				Loc.tr_pair("СОПЕРНИК ВЫБЫЛ!", "RIVAL IS OUT!"),
+				Loc.tr_pair("Ты ведёшь! (%d > %d)", "You lead! (%d > %d)") % [_score, _opponent_score]
+			)
 		else:
-			board_view.show_arena_banner("СОПЕРНИК ВЫБЫЛ!", "Его счёт: %d — побей его!" % _opponent_score)
+			board_view.show_arena_banner(
+				Loc.tr_pair("СОПЕРНИК ВЫБЫЛ!", "RIVAL IS OUT!"),
+				Loc.tr_pair("Его счёт: %d — побей его!", "Their score: %d — beat it!") % _opponent_score
+			)
 		_update_duel_top_bar()
 	else:
 		# Мы уже выбыли и ждали соперника — оба завершили, сравниваем очки!
@@ -978,7 +1010,7 @@ func _on_opponent_left() -> void:
 	_duel_opponent_connected = false
 	if not _is_duel:
 		if _duel_lobby_open:
-			duel_lobby_status.text = "Соединение прервано."
+			duel_lobby_status.text = Loc.tr_pair("Соединение прервано.", "Connection lost.")
 		return
 
 	if _app_state == AppState.PLAYING or _app_state == AppState.DUEL_SPECTATING:
@@ -986,10 +1018,10 @@ func _on_opponent_left() -> void:
 		_app_state = AppState.GAME_OVER
 		duel_spectate_overlay.visible = false
 		_sfx.set_music_ducked(true)
-		_show_duel_result(1, "Соперник покинул дуэль")
+		_show_duel_result(1, Loc.tr_pair("Соперник покинул дуэль", "Opponent left the duel"))
 	else:
 		duel_rematch_button.disabled = true
-		duel_rematch_status.text = "Соперник отключился."
+		duel_rematch_status.text = Loc.tr_pair("Соперник отключился.", "Opponent disconnected.")
 
 
 func _finalize_duel_result() -> void:
@@ -998,35 +1030,35 @@ func _finalize_duel_result() -> void:
 	_sfx.set_music_ducked(true)
 	if _score > _opponent_score:
 		_sfx.play_expand()
-		_show_duel_result(1, "Ты набрал больше очков! (%d > %d)" % [_score, _opponent_score])
+		_show_duel_result(1, Loc.tr_pair("Ты набрал больше очков! (%d > %d)", "You scored higher! (%d > %d)") % [_score, _opponent_score])
 	elif _score < _opponent_score:
-		_show_duel_result(-1, "Соперник набрал больше очков (%d < %d)" % [_score, _opponent_score])
+		_show_duel_result(-1, Loc.tr_pair("Соперник набрал больше очков (%d < %d)", "Rival scored higher (%d < %d)") % [_score, _opponent_score])
 	else:
 		_sfx.play_powerup()
-		_show_duel_result(0, "Ничья! Одинаковый счёт: %d : %d" % [_score, _opponent_score])
+		_show_duel_result(0, Loc.tr_pair("Ничья! Одинаковый счёт: %d : %d", "Draw! Equal score: %d : %d") % [_score, _opponent_score])
 
 
 func _show_duel_result(outcome: int, reason: String) -> void:
 	# outcome: 1 = победа, -1 = поражение, 0 = ничья
 	_refresh_state(false)
 	if outcome > 0:
-		duel_result_title.text = "ПОБЕДА!"
+		duel_result_title.text = Loc.tr_pair("ПОБЕДА!", "VICTORY!")
 		duel_result_title.add_theme_color_override("font_color", Color(1.0, 0.84, 0.28, 1.0))
 	elif outcome < 0:
-		duel_result_title.text = "ПОРАЖЕНИЕ"
+		duel_result_title.text = Loc.tr_pair("ПОРАЖЕНИЕ", "DEFEAT")
 		duel_result_title.add_theme_color_override("font_color", Color(1.0, 0.34, 0.34, 1.0))
 	else:
-		duel_result_title.text = "НИЧЬЯ!"
+		duel_result_title.text = Loc.tr_pair("НИЧЬЯ!", "DRAW!")
 		duel_result_title.add_theme_color_override("font_color", Color(0.42, 0.88, 1.0, 1.0))
 
 	duel_result_reason.text = reason
-	duel_result_score.text = "%s | Ты: %d очк. | Соперник: %d очк." % [
+	duel_result_score.text = Loc.tr_pair("%s | Ты: %d очк. | Соперник: %d очк.", "%s | You: %d pts | Rival: %d pts") % [
 		DuelClient.get_mode_title(_active_duel_mode),
 		_score,
 		_opponent_score,
 	]
 	duel_rematch_button.disabled = not _duel_opponent_connected
-	duel_rematch_status.text = "" if _duel_opponent_connected else "Соперник отключился."
+	duel_rematch_status.text = "" if _duel_opponent_connected else Loc.tr_pair("Соперник отключился.", "Opponent disconnected.")
 	_update_overlays()
 
 
@@ -1255,7 +1287,7 @@ func _populate_leaderboard_ui() -> void:
 
 	if _settings.leaderboard.is_empty():
 		var empty_lbl: Label = Label.new()
-		empty_lbl.text = "Пока нет завершённых забегов."
+		empty_lbl.text = Loc.tr_pair("Пока нет завершённых забегов.", "No completed runs yet.")
 		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty_lbl.add_theme_font_size_override("font_size", 12)
 		empty_lbl.add_theme_color_override("font_color", Color(0.68, 0.65, 0.78, 1.0))
@@ -1273,13 +1305,16 @@ func _populate_leaderboard_ui() -> void:
 	for i: int in range(_settings.leaderboard.size()):
 		var entry: Dictionary = _settings.leaderboard[i]
 		var score_val: int = int(entry.get("score", 0))
-		var mode_str: String = String(entry.get("mode", "Классика"))
+		var mode_str: String = Loc.mode_name(String(entry.get("mode", "Классика")))
 		var max_c: int = int(entry.get("max_combo", 1))
 		var b_size: int = int(entry.get("board_size", 7))
 		var coins_val: int = int(entry.get("coins", 0))
 
 		var row: Label = Label.new()
-		row.text = "#%d  %4d очк. | %-8s | x%d | %dx%d | %dм." % [
+		row.text = Loc.tr_pair(
+			"#%d  %4d очк. | %-8s | x%d | %dx%d | %dм.",
+			"#%d  %4d pts | %-8s | x%d | %dx%d | %dc."
+		) % [
 			i + 1,
 			score_val,
 			mode_str,
@@ -1328,12 +1363,19 @@ func _step_how_to_page(delta_page: int) -> void:
 
 
 func _update_how_to_page() -> void:
-	var subtitles: Array[String] = [
+	var subtitles_ru: Array[String] = [
 		"ФИГУРЫ И ПРЕВРАЩЕНИЯ",
 		"МОНЕТЫ, ХОДЫ И КОМБО",
 		"ЛОВУШКИ, ЭХО И ВОЛНЫ",
 		"ЧЁРНЫЕ ВРАГИ И РУНЫ",
 		"РЕЖИМЫ ИГРЫ",
+	]
+	var subtitles_en: Array[String] = [
+		"PIECES & SHAPESHIFTING",
+		"COINS, MOVES & COMBOS",
+		"TRAPS, ECHO & WAVES",
+		"BLACK ENEMIES & RUNES",
+		"GAME MODES",
 	]
 	var sub_colors: Array[Color] = [
 		Color(0.42, 0.84, 1.0, 1.0),
@@ -1342,21 +1384,32 @@ func _update_how_to_page() -> void:
 		Color(0.84, 0.52, 1.0, 1.0),
 		Color(0.36, 0.92, 0.64, 1.0),
 	]
-	var controls_tip: String = "Переключай фигуры кнопками справа." if _is_mobile else "Смена фигур: %s / %s / %s или кнопки справа." % [
-		SettingsManager.get_key_label(_settings.key_rook),
-		SettingsManager.get_key_label(_settings.key_bishop),
-		SettingsManager.get_key_label(_settings.key_knight),
-	]
-	var bodies: Array[String] = [
-		"Ты играешь за БЕЛУЮ фигуру и можешь свободно превращаться:\nЛадья (+) бьёт по прямым, Слон (×) — по диагоналям,\nКонь (Г) перепрыгивает каменные стены и ямы! " + controls_tip,
-		"На поле всегда не больше 2 монет — бери монету ТОЛЬКО её фигурой!\nНа сбор даётся 5 ходов (7 в «Забеге»). Успеешь за 1–3 хода —\nкопишь комбо: x2 = +15, x3 = +20, x4+ = +30 (на 4-м ходе сброс).",
-		"Красные руны бьют через 2.2с (ускоряясь до 1.5с). С 100+ очков\nпоявляется Эхо-удар (II — второй удар через 0.65с рядом),\nс 250+ — Огненная волна (по 1 клетке), а на 250 / 750 / 1500 арена растёт!",
-		"Сруби ЧЁРНОГО врага, чтобы получить +25/+40 очк. и +2 хода!\nОпасайся чёрной Пешки: дойдя до верха, она станет Ферзём (0.8с).\nРуны: Щит (спасает 1 раз), Часы (-25%), Ферзь (5с), Телепорт (пауза + -25%).",
-		"Классика — рост арены 7×7 → 10×10. Блиц — сразу максимальная скорость.\nЗабег — плавная бесконечная дорога до 1.5x, ямы и 7 ходов.\nДуэль (Wi-Fi) — соревнование на очки с выбором любого режима!",
-	]
+	var k_r: String = SettingsManager.get_key_label(_settings.key_rook)
+	var k_b: String = SettingsManager.get_key_label(_settings.key_bishop)
+	var k_k: String = SettingsManager.get_key_label(_settings.key_knight)
+	var bodies: Array[String]
+	if Loc.is_en():
+		var ctrl_en: String = "Switch forms with the buttons on the right." if _is_mobile else "Switch forms: %s / %s / %s or the side buttons." % [k_r, k_b, k_k]
+		bodies = [
+			"You play as the WHITE piece and can shapeshift freely:\nRook (+) moves straight, Bishop (×) moves diagonally,\nKnight (L) leaps over stone walls & pits! " + ctrl_en,
+			"At most 2 coins appear at once — collect each with its MATCHING piece!\nYou have 5 moves per coin (7 in Runner). Collect within 1–3 moves\nto build combos: x2 = +15, x3 = +20, x4+ = +30 (resets on move 4).",
+			"Red runes strike in 2.2s (speeding up to 1.5s). At 100+ pts\nEcho Strikes (II) hit adjacent tiles 0.65s later. At 250+ pts\nFlame Waves roll tile-by-tile, and at 250 / 750 / 1500 the arena grows!",
+			"Capture a BLACK enemy to gain +25/+40 pts and +2 move charges!\nWatch the Black Pawn: reaching the top turns it into a Queen (0.8s).\nRunes: Shield (saves once), Hourglass (-25%), Queen (5s), Teleport (pause + -25%).",
+			"Classic — expanding 7×7 → 10×10 arena. Blitz — max hazard speed.\nRunner — smooth endless dungeon road up to 1.5x, pits, and 7 moves.\nWi-Fi Duel — head-to-head score battle in any chosen mode!",
+		]
+	else:
+		var ctrl_ru: String = "Переключай фигуры кнопками справа." if _is_mobile else "Смена фигур: %s / %s / %s или кнопки справа." % [k_r, k_b, k_k]
+		bodies = [
+			"Ты играешь за БЕЛУЮ фигуру и можешь свободно превращаться:\nЛадья (+) бьёт по прямым, Слон (×) — по диагоналям,\nКонь (Г) перепрыгивает каменные стены и ямы! " + ctrl_ru,
+			"На поле всегда не больше 2 монет — бери монету ТОЛЬКО её фигурой!\nНа сбор даётся 5 ходов (7 в «Забеге»). Успеешь за 1–3 хода —\nкопишь комбо: x2 = +15, x3 = +20, x4+ = +30 (на 4-м ходе сброс).",
+			"Красные руны бьют через 2.2с (ускоряясь до 1.5с). С 100+ очков\nпоявляется Эхо-удар (II — второй удар через 0.65с рядом),\nс 250+ — Огненная волна (по 1 клетке), а на 250 / 750 / 1500 арена растёт!",
+			"Сруби ЧЁРНОГО врага, чтобы получить +25/+40 очк. и +2 хода!\nОпасайся чёрной Пешки: дойдя до верха, она станет Ферзём (0.8с).\nРуны: Щит (спасает 1 раз), Часы (-25%), Ферзь (5с), Телепорт (пауза + -25%).",
+			"Классика — рост арены 7×7 → 10×10. Блиц — сразу максимальная скорость.\nЗабег — плавная бесконечная дорога до 1.5x, ямы и 7 ходов.\nДуэль (Wi-Fi) — соревнование на очки с выбором любого режима!",
+		]
 
-	how_to_title_label.text = "КАК ИГРАТЬ  •  %d / 5" % (_how_to_page + 1)
-	how_to_subtitle_label.text = subtitles[_how_to_page]
+	var subs: Array[String] = subtitles_en if Loc.is_en() else subtitles_ru
+	how_to_title_label.text = Loc.tr_pair("КАК ИГРАТЬ  •  %d / 5", "HOW TO PLAY  •  %d / 5") % (_how_to_page + 1)
+	how_to_subtitle_label.text = subs[_how_to_page]
 	how_to_subtitle_label.add_theme_color_override("font_color", sub_colors[_how_to_page])
 	how_to_body_label.text = bodies[_how_to_page]
 	if _how_to_page < _guide_textures.size():
@@ -1403,12 +1456,108 @@ func _update_overlays() -> void:
 	settings_overlay.visible = _settings_open
 
 
+func _on_language_toggled() -> void:
+	_sfx.play_ui_click()
+	_settings.language = "en" if _settings.language == "ru" else "ru"
+	Loc.set_language(_settings.language)
+	_settings.save_all()
+	_apply_localization()
+
+
+func _apply_localization() -> void:
+	var en: bool = Loc.is_en()
+	var esc_sfx: String = "" if _is_mobile else " (Esc)"
+
+	# Главное меню
+	($MainMenuOverlay/Center/Panel/Margin/VBox/MenuSubtitle as Label).text = "Dark Dungeon Survival Chess" if en else "Подземные шахматы на выживание"
+	menu_play_button.text = "Classic" if en else "Классика"
+	menu_blitz_button.text = "Blitz" if en else "Блиц"
+	menu_runner_button.text = "Runner" if en else "Забег"
+	menu_duel_button.text = "Wi-Fi Duel" if en else "Дуэль (Wi-Fi)"
+	menu_records_button.text = "Records (TOP-5)" if en else "Рекорды (ТОП-5)"
+	menu_how_to_button.text = "How to Play" if en else "Как играть"
+	menu_settings_button.text = "Settings" if en else "Настройки"
+	menu_quit_button.text = "Quit" if en else "Выход"
+
+	# HUD и Дуэль HUD
+	pause_hud_button.text = ("Pause" if _is_mobile else "[Esc] Pause") if en else ("Пауза" if _is_mobile else "[Esc] Пауза")
+	duel_leave_btn.text = "Leave" if en else "Выйти"
+	($DuelHUD/DuelSpectateOverlay/Center/Panel/Margin/VBox/SpectateTitle as Label).text = "YOU ARE OUT!" if en else "ТЫ ВЫБЫЛ!"
+
+	# Экран Game Over
+	($GameOverOverlay/Center/VBox/GameOverTitle as Label).text = "GAME OVER" if en else "ИГРА ОКОНЧЕНА"
+	new_record_label.text = "NEW RECORD!" if en else "НОВЫЙ РЕКОРД!"
+	game_over_menu_button.text = "Main Menu" if en else "Главное меню"
+
+	# Рекорды
+	($LeaderboardOverlay/Center/Panel/Margin/VBox/LeaderboardTitle as Label).text = "TOP-5 RECORDS" if en else "ТОП-5 РЕКОРДОВ"
+	leaderboard_back_button.text = ("Back" if en else "Назад") + esc_sfx
+
+	# Как играть
+	how_to_prev_btn.text = "◄ Prev" if en else "◄ Назад"
+	how_to_next_btn.text = "Next ►" if en else "Далее ►"
+	how_to_back_button.text = ("Got it!" if _is_mobile else "Got it (Esc)") if en else ("Понятно!" if _is_mobile else "Понятно (Esc)")
+
+	# Пауза
+	($PauseOverlay/Center/Panel/Margin/VBox/PauseTitle as Label).text = "PAUSED" if en else "ПАУЗА"
+	pause_resume_button.text = ("Resume" if en else "Продолжить") + esc_sfx
+	pause_restart_button.text = "Restart" if en else "Начать заново"
+	pause_settings_button.text = "Settings" if en else "Настройки"
+	pause_menu_button.text = "Main Menu" if en else "Главное меню"
+
+	# Настройки
+	($SettingsOverlay/Center/Panel/Margin/VBox/SettingsTitle as Label).text = "SETTINGS" if en else "НАСТРОЙКИ"
+	($SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/LeftHeader as Label).text = "GENERAL & AUDIO" if en else "ОБЩИЕ И ЗВУК"
+	($SettingsOverlay/Center/Panel/Margin/VBox/Columns/LeftCol/LangRow/LangLabel as Label).text = "Language:" if en else "Язык:"
+	lang_toggle_button.text = "English" if en else "Русский"
+	mute_check.text = "Mute audio" if en else "Без звука"
+	shake_check.text = "Screen shake" if en else "Тряска экрана"
+	vibration_check.text = "Vibration" if en else "Вибрация"
+	fullscreen_check.text = "Fullscreen" if en else "Полный экран"
+	($SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RightHeader as Label).text = "CONTROLS" if en else "КЛАВИШИ"
+	($SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RookBindRow/Label as Label).text = "Rook (+)" if en else "Ладья (+)"
+	($SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/BishopBindRow/Label as Label).text = "Bishop (×)" if en else "Слон (×)"
+	($SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/KnightBindRow/Label as Label).text = "Knight (L)" if en else "Конь (Г)"
+	($SettingsOverlay/Center/Panel/Margin/VBox/Columns/RightCol/RestartBindRow/Label as Label).text = "Restart" if en else "Рестарт"
+	settings_reset_button.text = "Reset all" if en else "Сбросить всё"
+	settings_back_button.text = ("Back" if en else "Назад") + esc_sfx
+
+	# Лобби и итоги дуэли
+	($DuelLobbyOverlay/Center/Panel/Margin/VBox/DuelLobbyTitle as Label).text = "WI-FI / HOTSPOT DUEL" if en else "ДУЭЛЬ ПО WI-FI / ТОЧКЕ ДОСТУПА"
+	($DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeLbl as Label).text = "Mode:" if en else "Режим:"
+	duel_mode_classic_btn.text = "Classic" if en else "Классика"
+	duel_mode_blitz_btn.text = "Blitz" if en else "Блиц"
+	duel_mode_runner_btn.text = "Runner" if en else "Забег"
+	create_room_btn.text = "Host Game" if en else "Создать игру (Хост)"
+	($DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow/JoinLbl as Label).text = "Host IP:" if en else "IP хоста:"
+	join_room_btn.text = "Connect" if en else "Подключиться"
+	duel_lobby_back_btn.text = ("Back" if en else "Назад") + esc_sfx
+	duel_rematch_button.text = "Rematch" if en else "Реванш"
+	duel_menu_button.text = "Main Menu" if en else "Главное меню"
+
+	_sync_settings_ui()
+	_update_main_menu_ui()
+	_update_hud()
+	if _is_duel:
+		_update_duel_top_bar()
+	if _how_to_open:
+		_update_how_to_page()
+	if _records_open:
+		_populate_leaderboard_ui()
+
+
 func _update_main_menu_ui() -> void:
-	menu_best_label.text = "Лучший рекорд: %d" % _settings.best_score
+	menu_best_label.text = Loc.tr_pair("Лучший рекорд: %d", "Best Score: %d") % _settings.best_score
 	if _is_mobile:
-		menu_controls_label.text = "Тапай по клеткам доски и кнопкам фигур справа"
+		menu_controls_label.text = Loc.tr_pair(
+			"Тапай по клеткам доски и кнопкам фигур справа",
+			"Tap board tiles and piece buttons on the right"
+		)
 	else:
-		menu_controls_label.text = "Фигуры: %s/%s/%s | Рестарт: %s | Пауза: Esc" % [
+		menu_controls_label.text = Loc.tr_pair(
+			"Фигуры: %s/%s/%s | Рестарт: %s | Пауза: Esc",
+			"Pieces: %s/%s/%s | Restart: %s | Pause: Esc"
+		) % [
 			SettingsManager.get_key_label(_settings.key_rook),
 			SettingsManager.get_key_label(_settings.key_bishop),
 			SettingsManager.get_key_label(_settings.key_knight),
@@ -1418,13 +1567,14 @@ func _update_main_menu_ui() -> void:
 
 func _sync_settings_ui() -> void:
 	volume_slider.set_value_no_signal(_settings.sfx_volume * 100.0)
-	volume_label.text = "Звук SFX: %d%%" % roundi(_settings.sfx_volume * 100.0)
+	volume_label.text = Loc.tr_pair("Звук SFX: %d%%", "SFX Volume: %d%%") % roundi(_settings.sfx_volume * 100.0)
 	music_slider.set_value_no_signal(_settings.music_volume * 100.0)
-	music_label.text = "Музыка: %d%%" % roundi(_settings.music_volume * 100.0)
+	music_label.text = Loc.tr_pair("Музыка: %d%%", "Music: %d%%") % roundi(_settings.music_volume * 100.0)
 	mute_check.set_pressed_no_signal(_settings.sfx_muted)
 	shake_check.set_pressed_no_signal(_settings.screen_shake)
 	vibration_check.set_pressed_no_signal(_settings.vibration)
 	fullscreen_check.set_pressed_no_signal(_settings.fullscreen)
+	lang_toggle_button.text = "English" if Loc.is_en() else "Русский"
 
 	bind_rook_button.text = "..." if _rebinding_action == "rook" else SettingsManager.get_key_label(_settings.key_rook)
 	bind_bishop_button.text = "..." if _rebinding_action == "bishop" else SettingsManager.get_key_label(_settings.key_bishop)
@@ -1432,9 +1582,9 @@ func _sync_settings_ui() -> void:
 	bind_restart_button.text = "..." if _rebinding_action == "restart" else SettingsManager.get_key_label(_settings.key_restart)
 
 	if _rebinding_action.is_empty():
-		rebind_hint_label.text = "Нажми кнопку для смены."
+		rebind_hint_label.text = Loc.tr_pair("Нажми кнопку для смены.", "Click a key to rebind.")
 	else:
-		rebind_hint_label.text = "Нажми клавишу (Esc — отмена)"
+		rebind_hint_label.text = Loc.tr_pair("Нажми клавишу (Esc — отмена)", "Press any key (Esc to cancel)")
 
 
 func _begin_rebind(action_name: String) -> void:
@@ -1445,7 +1595,7 @@ func _begin_rebind(action_name: String) -> void:
 
 func _on_volume_changed(val: float) -> void:
 	_settings.sfx_volume = clampf(val / 100.0, 0.0, 1.0)
-	volume_label.text = "Звук SFX: %d%%" % roundi(val)
+	volume_label.text = Loc.tr_pair("Звук SFX: %d%%", "SFX Volume: %d%%") % roundi(val)
 	_sfx.apply_settings(_settings)
 	_sfx.play_ui_click()
 	_settings.save_all()
@@ -1453,7 +1603,7 @@ func _on_volume_changed(val: float) -> void:
 
 func _on_music_changed(val: float) -> void:
 	_settings.music_volume = clampf(val / 100.0, 0.0, 1.0)
-	music_label.text = "Музыка: %d%%" % roundi(val)
+	music_label.text = Loc.tr_pair("Музыка: %d%%", "Music: %d%%") % roundi(val)
 	_sfx.apply_settings(_settings)
 	_settings.save_all()
 
@@ -1490,9 +1640,7 @@ func _on_reset_settings_pressed() -> void:
 	_settings.reset_settings_to_defaults()
 	_sfx.apply_settings(_settings)
 	_sfx.play_ui_click()
-	_sync_settings_ui()
-	_update_hud()
-	_update_main_menu_ui()
+	_apply_localization()
 
 
 # ==================== ИГРОВОЙ ПРОЦЕСС ====================
@@ -1532,12 +1680,12 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 		_moves_since_last_coin += 1
 
 	if _hazard_phase == HazardPhase.WAVE_ROLLING and _wave_burning_cells.has(_player_cell):
-		if _try_consume_shield("ЩИТ!"):
+		if _try_consume_shield(Loc.tr_pair("ЩИТ!", "SHIELD!")):
 			_clear_active_wave()
 			_hazard_phase = HazardPhase.COOLDOWN
 			_hazard_timer = 0.65
 		else:
-			_trigger_game_over(_wave_burning_cells, "Шагнул в огненную волну!")
+			_trigger_game_over(_wave_burning_cells, Loc.tr_pair("Шагнул в огненную волну!", "Stepped into a flame wave!"))
 			return
 
 	var killed_phantom: bool = _try_kill_phantom_at_player()
@@ -1578,13 +1726,13 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 			_moves_left_for_coin -= 1
 			if _moves_left_for_coin <= 0:
 				var max_m: int = _get_max_moves_without_coin()
-				if _try_consume_shield("ЩИТ! +%dх" % max_m):
+				if _try_consume_shield(Loc.tr_pair("ЩИТ! +%dх", "SHIELD! +%dm") % max_m):
 					_moves_left_for_coin = max_m
 					_moves_since_last_coin = 0
 				else:
 					_warning_cells.clear()
 					_clear_active_wave()
-					_trigger_game_over([], "Не взял монету за %d ходов!" % max_m)
+					_trigger_game_over([], Loc.tr_pair("Не взял монету за %d ходов!", "No coin collected in %d moves!") % max_m)
 					return
 
 	if _is_runner:
@@ -1640,21 +1788,24 @@ func _try_collect_artifact_at_player() -> bool:
 	match collected_type:
 		ArtifactData.ArtifactType.SHIELD:
 			_has_shield = true
-			board_view.spawn_score_popup(_player_cell, "ЩИТ!", col)
+			board_view.spawn_score_popup(_player_cell, Loc.tr_pair("ЩИТ!", "SHIELD!"), col)
 		ArtifactData.ArtifactType.HOURGLASS:
 			_slow_timer = SLOW_DURATION_SECONDS
-			board_view.spawn_score_popup(_player_cell, "-25% 10с!", col)
+			board_view.spawn_score_popup(_player_cell, Loc.tr_pair("-25% 10с!", "-25% 10s!"), col)
 		ArtifactData.ArtifactType.QUEEN_CROWN:
 			if _current_piece != ChessRules.PieceType.QUEEN:
 				_saved_piece_before_queen = _current_piece
 			_current_piece = ChessRules.PieceType.QUEEN
 			_queen_timer = QUEEN_DURATION_SECONDS
 			board_view.trigger_transform_bounce()
-			board_view.spawn_score_popup(_player_cell, "ФЕРЗЬ 5с!", col)
+			board_view.spawn_score_popup(_player_cell, Loc.tr_pair("ФЕРЗЬ 5с!", "QUEEN 5s!"), col)
 		ArtifactData.ArtifactType.TELEPORT:
 			_teleport_targeting = true
-			board_view.spawn_score_popup(_player_cell, "ТЕЛЕПОРТ!", col)
-			board_view.show_arena_banner("ТЕЛЕПОРТ!", "Время на паузе — выбери клетку!")
+			board_view.spawn_score_popup(_player_cell, Loc.tr_pair("ТЕЛЕПОРТ!", "TELEPORT!"), col)
+			board_view.show_arena_banner(
+				Loc.tr_pair("ТЕЛЕПОРТ!", "TELEPORT!"),
+				Loc.tr_pair("Время на паузе — выбери клетку!", "Time frozen — pick any tile!")
+			)
 
 	return true
 
@@ -1671,7 +1822,7 @@ func _execute_teleport(target_cell: Vector2i) -> void:
 	board_view.spawn_sparks(old_cell, tp_col, 16)
 	board_view.spawn_sparks(target_cell, tp_col, 20)
 	board_view.trigger_transform_bounce()
-	board_view.spawn_score_popup(target_cell, "-25% 1с!", tp_col)
+	board_view.spawn_score_popup(target_cell, Loc.tr_pair("-25% 1с!", "-25% 1s!"), tp_col)
 	_sfx.play_powerup()
 	_vibrate(35)
 
@@ -1866,7 +2017,7 @@ func _check_arena_expansion() -> bool:
 	if _settings.screen_shake:
 		board_view.trigger_shake(4.0, 0.22)
 	board_view.show_arena_banner(
-		"АРЕНА %dx%d!" % [_board_size, _board_size],
+		Loc.tr_pair("АРЕНА %dx%d!", "ARENA %dx%d!") % [_board_size, _board_size],
 		ArenaPatterns.get_stage_name(_arena_stage)
 	)
 	return true
@@ -2034,7 +2185,7 @@ func _advance_runner_row() -> void:
 
 	# Проверка падения с обрыва снизу (до спавна монет, чтобы BFS считался от живой позиции игрока!)
 	if _player_cell.y >= _board_size:
-		if _try_consume_shield("ЩИТ! +2р"):
+		if _try_consume_shield(Loc.tr_pair("ЩИТ! +2р", "SHIELD! +2r")):
 			var rescue_y: int = _board_size - 3
 			var rescue_cell: Vector2i = _find_nearest_safe_runner_cell(_player_cell.x, rescue_y)
 			_player_cell = rescue_cell
@@ -2042,7 +2193,7 @@ func _advance_runner_row() -> void:
 			_player_cell.y = _board_size - 1
 			_sync_phantom_visuals()
 			board_view.set_runner_state(true, _pit_cells, 1.0, _runner_world_scroll, _runner_next_walls, _runner_next_pits)
-			_trigger_game_over([], "Упал с обрыва! Пройдено: %dм" % _runner_rows_traveled)
+			_trigger_game_over([], Loc.tr_pair("Упал с обрыва! Пройдено: %dм", "Fell off the cliff! Distance: %dm") % _runner_rows_traveled)
 			return
 
 	_ensure_runner_coins(true, mini(GUARANTEED_COIN_REACH_MOVES, maxi(_moves_left_for_coin, 1)))
@@ -2269,7 +2420,7 @@ func _spawn_runner_enemy_in_row(y: int) -> void:
 	_phantom.compute_attack_cells(_get_blocked_cells(), _board_size)
 	_sync_phantom_visuals()
 	board_view.spawn_sparks(chosen, PhantomEnemy.get_enemy_color(chosen_type), 14)
-	board_view.spawn_score_popup(chosen, "СТРАЖ!", PhantomEnemy.get_enemy_color(chosen_type))
+	board_view.spawn_score_popup(chosen, Loc.tr_pair("СТРАЖ!", "GUARD!"), PhantomEnemy.get_enemy_color(chosen_type))
 	_sfx.play_wave_tick(0)
 
 
@@ -2329,14 +2480,14 @@ func _advance_rolling_wave() -> void:
 	board_view.set_wave_visuals(upcoming, next_step, burning, trail, _active_wave.direction)
 
 	if burning.has(_player_cell):
-		if _try_consume_shield("ЩИТ!"):
+		if _try_consume_shield(Loc.tr_pair("ЩИТ!", "SHIELD!")):
 			_clear_active_wave()
 			_hazard_phase = HazardPhase.COOLDOWN
 			_hazard_timer = 0.65
 			_refresh_state(false)
 			_send_duel_snapshot()
 			return
-		_trigger_game_over(burning, "Накрыло волновой атакой!")
+		_trigger_game_over(burning, Loc.tr_pair("Накрыло волновой атакой!", "Hit by a flame wave!"))
 		return
 
 	_sfx.play_wave_tick(_wave_step_index)
@@ -2379,7 +2530,7 @@ func _resolve_hazard_strike() -> void:
 	_warning_cells.clear()
 
 	if strike_cells.has(_player_cell):
-		if _try_consume_shield("ЩИТ!"):
+		if _try_consume_shield(Loc.tr_pair("ЩИТ!", "SHIELD!")):
 			board_view.flash_strike(strike_cells, false)
 			_echo_cells.clear()
 			board_view.set_echo_preview([])
@@ -2390,7 +2541,7 @@ func _resolve_hazard_strike() -> void:
 			return
 		_echo_cells.clear()
 		board_view.set_echo_preview([])
-		_trigger_game_over(strike_cells, "Попал под красный удар!")
+		_trigger_game_over(strike_cells, Loc.tr_pair("Попал под красный удар!", "Struck by a crimson trap!"))
 		return
 
 	_sfx.play_strike()
@@ -2452,7 +2603,7 @@ func _try_kill_phantom_at_player() -> bool:
 		board_view.trigger_shake(4.8, 0.16)
 	board_view.spawn_obsidian_shards(_player_cell, 18)
 	board_view.spawn_sparks(_player_cell, col, 10)
-	board_view.spawn_score_popup(_player_cell, "+%d +2х!" % reward, col)
+	board_view.spawn_score_popup(_player_cell, Loc.tr_pair("+%d +2х!", "+%d +2m!") % reward, col)
 	return true
 
 
@@ -2477,7 +2628,7 @@ func _try_spawn_phantom() -> void:
 			_phantom.compute_attack_cells(_wall_cells, _board_size)
 			_sync_phantom_visuals()
 			board_view.spawn_sparks(spawn_cell, PhantomEnemy.get_enemy_color(PhantomEnemy.EnemyType.PAWN), 14)
-			board_view.spawn_score_popup(spawn_cell, "ПЕШКА!", PhantomEnemy.get_enemy_color(PhantomEnemy.EnemyType.PAWN))
+			board_view.spawn_score_popup(spawn_cell, Loc.tr_pair("ПЕШКА!", "PAWN!"), PhantomEnemy.get_enemy_color(PhantomEnemy.EnemyType.PAWN))
 			_sfx.play_wave_tick(0)
 			_send_duel_snapshot()
 			return
@@ -2511,7 +2662,7 @@ func _try_spawn_phantom() -> void:
 	_phantom.compute_attack_cells(_wall_cells, _board_size)
 	_sync_phantom_visuals()
 	board_view.spawn_sparks(chosen_cell, PhantomEnemy.get_enemy_color(chosen_type), 16)
-	board_view.spawn_score_popup(chosen_cell, "ПРИЗРАК!", PhantomEnemy.get_enemy_color(chosen_type))
+	board_view.spawn_score_popup(chosen_cell, Loc.tr_pair("ВРАГ!", "ENEMY!"), PhantomEnemy.get_enemy_color(chosen_type))
 	_sfx.play_wave_tick(0)
 	_send_duel_snapshot()
 
@@ -2541,14 +2692,14 @@ func _resolve_phantom_turn() -> void:
 
 	var hit_cells: Array[Vector2i] = _phantom.attack_cells.duplicate()
 	if hit_cells.has(_player_cell):
-		if _try_consume_shield("ЩИТ!"):
+		if _try_consume_shield(Loc.tr_pair("ЩИТ!", "SHIELD!")):
 			board_view.flash_strike(hit_cells, false)
 			_reset_phantom_timer()
 			_sync_phantom_visuals()
 			_refresh_state(false)
 			_send_duel_snapshot()
 			return
-		_trigger_game_over(hit_cells, "Атакован: %s!" % PhantomEnemy.get_enemy_name(_phantom.enemy_type))
+		_trigger_game_over(hit_cells, Loc.tr_pair("Атакован: %s!", "Slain by: %s!") % PhantomEnemy.get_enemy_name(_phantom.enemy_type))
 		return
 
 	if _phantom.enemy_type == PhantomEnemy.EnemyType.PAWN:
@@ -2576,7 +2727,10 @@ func _resolve_phantom_turn() -> void:
 		_sfx.play_expand()
 		_vibrate(50)
 		board_view.spawn_sparks(_phantom.cell, Color(1.0, 0.24, 0.56, 1.0), 22)
-		board_view.show_arena_banner("ПЕШКА → ФЕРЗЬ!", "Атаки каждые 0.8с — сруби её!")
+		board_view.show_arena_banner(
+			Loc.tr_pair("ПЕШКА → ФЕРЗЬ!", "PAWN → QUEEN!"),
+			Loc.tr_pair("Атаки каждые 0.8с — сруби её!", "Strikes every 0.8s — capture it!")
+		)
 	else:
 		_reset_phantom_timer()
 
@@ -2621,8 +2775,11 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 		if _opponent_alive:
 			# Соперник ещё играет — переходим в режим ожидания и смотрим его окно!
 			_app_state = AppState.DUEL_SPECTATING
-			spectate_score_label.text = "Твой счёт: %d" % _score
-			spectate_hint_label.text = "%s\n\nЖдём финала соперника...\n(окно справа сверху)" % reason
+			spectate_score_label.text = Loc.tr_pair("Твой счёт: %d", "Your score: %d") % _score
+			spectate_hint_label.text = Loc.tr_pair(
+				"%s\n\nЖдём финала соперника...\n(окно справа сверху)",
+				"%s\n\nWaiting for rival to finish...\n(top-right preview)"
+			) % reason
 			duel_spectate_overlay.visible = true
 			_refresh_state(false)
 			_update_overlays()
@@ -2632,10 +2789,13 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 
 	_refresh_state(false)
 	game_over_reason_label.text = reason
-	game_over_score_label.text = "Счёт: %d | Рекорд: %d" % [_score, _settings.best_score]
+	game_over_score_label.text = Loc.tr_pair("Счёт: %d | Рекорд: %d", "Score: %d | Best: %d") % [_score, _settings.best_score]
 	var max_combo_text: String = "x%d" % _max_combo if _max_combo >= 2 else "x1"
 	if _is_runner:
-		game_over_stats_label.text = "Забег | Дистанция: %dм (%.2fx)\nМонет: %d | Комбо: %s | Ходов: %d" % [
+		game_over_stats_label.text = Loc.tr_pair(
+			"Забег | Дистанция: %dм (%.2fx)\nМонет: %d | Комбо: %s | Ходов: %d",
+			"Runner | Distance: %dm (%.2fx)\nCoins: %d | Combo: %s | Moves: %d"
+		) % [
 			_runner_rows_traveled,
 			RunnerDirector.get_speed_multiplier(_runner_rows_traveled),
 			_coins_collected,
@@ -2643,8 +2803,11 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 			_moves_count,
 		]
 	else:
-		game_over_stats_label.text = "%s | Монет: %d | Комбо: %s\nАрена: %dx%d | Ходов: %d" % [
-			mode_tag,
+		game_over_stats_label.text = Loc.tr_pair(
+			"%s | Монет: %d | Комбо: %s\nАрена: %dx%d | Ходов: %d",
+			"%s | Coins: %d | Combo: %s\nArena: %dx%d | Moves: %d"
+		) % [
+			Loc.mode_name(mode_tag),
 			_coins_collected,
 			max_combo_text,
 			_board_size,
@@ -2652,7 +2815,9 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 			_moves_count,
 		]
 	new_record_label.visible = _is_new_record
-	play_again_button.text = "Играть снова" if _is_mobile else "[%s] Играть снова" % SettingsManager.get_key_label(_settings.key_restart)
+	play_again_button.text = Loc.tr_pair("Играть снова", "Play Again") if _is_mobile else (
+		Loc.tr_pair("[%s] Играть снова", "[%s] Play Again") % SettingsManager.get_key_label(_settings.key_restart)
+	)
 	_update_overlays()
 
 
@@ -2773,13 +2938,13 @@ func _refresh_state(animate_move: bool) -> void:
 func _update_duel_top_bar() -> void:
 	var combo_s: String = "x%d" % maxi(_combo, 1)
 	if _active_duel_mode == DuelClient.MODE_RUNNER:
-		duel_room_label.text = "ЗАБЕГ %dм" % _runner_rows_traveled
+		duel_room_label.text = Loc.tr_pair("ЗАБЕГ %dм", "RUNNER %dm") % _runner_rows_traveled
 	elif _active_duel_mode == DuelClient.MODE_BLITZ:
-		duel_room_label.text = "ДУЭЛЬ • БЛИЦ"
+		duel_room_label.text = Loc.tr_pair("ДУЭЛЬ • БЛИЦ", "DUEL • BLITZ")
 	else:
-		duel_room_label.text = "ДУЭЛЬ WI-FI"
-	duel_self_label.text = "ТЫ: %d (%s)" % [_score, combo_s]
-	duel_moves_label.text = "Ходы: %d/%d" % [_moves_left_for_coin, _get_max_moves_without_coin()]
+		duel_room_label.text = Loc.tr_pair("ДУЭЛЬ WI-FI", "WI-FI DUEL")
+	duel_self_label.text = Loc.tr_pair("ТЫ: %d (%s)", "YOU: %d (%s)") % [_score, combo_s]
+	duel_moves_label.text = Loc.tr_pair("Ходы: %d/%d", "Moves: %d/%d") % [_moves_left_for_coin, _get_max_moves_without_coin()]
 	if _moves_left_for_coin <= 1:
 		duel_moves_label.add_theme_color_override("font_color", Color(1.0, 0.30, 0.30, 1.0))
 	elif _moves_left_for_coin == 2:
@@ -2789,17 +2954,21 @@ func _update_duel_top_bar() -> void:
 
 	var buff_parts: Array[String] = []
 	if _teleport_targeting:
-		buff_parts.append("ТЕЛЕПОРТ")
+		buff_parts.append(Loc.tr_pair("ТЕЛЕПОРТ", "TELEPORT"))
 	if _has_shield:
-		buff_parts.append("ЩИТ")
+		buff_parts.append(Loc.tr_pair("ЩИТ", "SHIELD"))
 	if _queen_timer > 0.0:
-		buff_parts.append("Ф:%.1fс" % _queen_timer)
+		buff_parts.append(Loc.tr_pair("Ф:%.1fс", "Q:%.1fs") % _queen_timer)
 	if _slow_timer > 0.0 or _teleport_slow_timer > 0.0:
 		buff_parts.append("-%d%%" % roundi((1.0 - _get_hazard_time_scale()) * 100.0))
-	duel_buff_label.text = "Бафф: " + (" ".join(buff_parts) if not buff_parts.is_empty() else "—")
+	duel_buff_label.text = Loc.tr_pair("Бафф: ", "Buff: ") + (" ".join(buff_parts) if not buff_parts.is_empty() else "—")
 
-	duel_opp_label.text = "ВРАГ: %d" % _opponent_score
-	duel_opp_status_label.text = "ЖИВ (x%d)" % _opponent_combo if _opponent_alive else "ВЫБЫЛ!"
+	duel_opp_label.text = Loc.tr_pair("ВРАГ: %d", "RIVAL: %d") % _opponent_score
+	duel_opp_status_label.text = (
+		Loc.tr_pair("ЖИВ (x%d)", "ALIVE (x%d)") % _opponent_combo
+		if _opponent_alive
+		else Loc.tr_pair("ВЫБЫЛ!", "OUT!")
+	)
 	duel_opp_status_label.add_theme_color_override(
 		"font_color",
 		Color(0.35, 0.92, 0.55, 1.0) if _opponent_alive else Color(1.0, 0.35, 0.35, 1.0)
@@ -2807,20 +2976,20 @@ func _update_duel_top_bar() -> void:
 
 	duel_danger_bar.value = _get_warning_progress()
 	if _queen_timer > 0.0:
-		duel_form_label.text = "Ферзь: %.1fс" % _queen_timer
+		duel_form_label.text = Loc.tr_pair("Ферзь: %.1fс", "Queen: %.1fs") % _queen_timer
 	else:
-		duel_form_label.text = "Форма: %s" % ChessRules.get_piece_name(_current_piece)
+		duel_form_label.text = Loc.tr_pair("Форма: %s", "Form: %s") % ChessRules.get_piece_name(_current_piece)
 	duel_form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(_current_piece))
 
 	var can_act: bool = (_app_state == AppState.PLAYING) and not _is_modal_open() and _queen_timer <= 0.0
 	if _is_mobile:
-		duel_rook_btn.text = "Ладья (+) прямые"
-		duel_bishop_btn.text = "Слон (×) диаг."
-		duel_knight_btn.text = "Конь (Г) прыжок"
+		duel_rook_btn.text = Loc.tr_pair("Ладья (+) прямые", "Rook (+) straight")
+		duel_bishop_btn.text = Loc.tr_pair("Слон (×) диаг.", "Bishop (×) diag.")
+		duel_knight_btn.text = Loc.tr_pair("Конь (Г) прыжок", "Knight (L) leap")
 	else:
-		duel_rook_btn.text = "[%s] Ладья (+) прямые" % SettingsManager.get_key_label(_settings.key_rook)
-		duel_bishop_btn.text = "[%s] Слон (×) диаг." % SettingsManager.get_key_label(_settings.key_bishop)
-		duel_knight_btn.text = "[%s] Конь (Г) прыжок" % SettingsManager.get_key_label(_settings.key_knight)
+		duel_rook_btn.text = Loc.tr_pair("[%s] Ладья (+) прямые", "[%s] Rook (+) straight") % SettingsManager.get_key_label(_settings.key_rook)
+		duel_bishop_btn.text = Loc.tr_pair("[%s] Слон (×) диаг.", "[%s] Bishop (×) diag.") % SettingsManager.get_key_label(_settings.key_bishop)
+		duel_knight_btn.text = Loc.tr_pair("[%s] Конь (Г) прыжок", "[%s] Knight (L) leap") % SettingsManager.get_key_label(_settings.key_knight)
 	duel_rook_btn.disabled = (not can_act) or _current_piece == ChessRules.PieceType.ROOK
 	duel_bishop_btn.disabled = (not can_act) or _current_piece == ChessRules.PieceType.BISHOP
 	duel_knight_btn.disabled = (not can_act) or _current_piece == ChessRules.PieceType.KNIGHT
@@ -2828,57 +2997,58 @@ func _update_duel_top_bar() -> void:
 
 func _update_hud() -> void:
 	if _is_runner:
-		title_label.text = "ЗАБЕГ %dм | %.2fx" % [
+		title_label.text = Loc.tr_pair("ЗАБЕГ %dм | %.2fx", "RUNNER %dm | %.2fx") % [
 			_runner_rows_traveled,
 			RunnerDirector.get_speed_multiplier(_runner_rows_traveled),
 		]
 	else:
 		var next_goal: int = ArenaPatterns.get_next_threshold(_arena_stage)
-		var mode_prefix: String = "БЛИЦ" if _is_blitz else "INTEGRA"
+		var mode_prefix: String = Loc.tr_pair("БЛИЦ", "BLITZ") if _is_blitz else "INTEGRA"
 		if next_goal > 0:
 			title_label.text = "%s %dx%d →%d" % [mode_prefix, _board_size, _board_size, next_goal]
 		else:
 			title_label.text = "%s %dx%d MAX" % [mode_prefix, _board_size, _board_size]
 
-	score_label.text = "Очки: %d" % _score
-	best_label.text = "Рекорд: %d" % _settings.best_score
+	score_label.text = Loc.tr_pair("Очки: %d", "Score: %d") % _score
+	best_label.text = Loc.tr_pair("Рекорд: %d", "Best: %d") % _settings.best_score
 	pip_row.visible = true
-	coin_moves_label.text = "Ходы:"
+	coin_moves_label.text = Loc.tr_pair("Ходы:", "Moves:")
 	_update_coin_pips()
 	danger_bar.value = _get_warning_progress()
 
 	if _queen_timer > 0.0:
-		form_label.text = "Ферзь: %.1fс" % _queen_timer
+		form_label.text = Loc.tr_pair("Ферзь: %.1fс", "Queen: %.1fs") % _queen_timer
 	else:
-		form_label.text = "Форма: %s" % ChessRules.get_piece_name(_current_piece)
+		form_label.text = Loc.tr_pair("Форма: %s", "Form: %s") % ChessRules.get_piece_name(_current_piece)
 	form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(_current_piece))
 
+	var combo_word: String = Loc.tr_pair("Комбо", "Combo")
 	if _combo >= 4:
-		combo_label.text = "Комбо: x%d!" % _combo
+		combo_label.text = "%s: x%d!" % [combo_word, _combo]
 		combo_label.add_theme_color_override("font_color", Color(0.98, 0.84, 0.28, 1.0))
 	elif _combo == 3:
-		combo_label.text = "Комбо: x3"
+		combo_label.text = "%s: x3" % combo_word
 		combo_label.add_theme_color_override("font_color", Color(0.45, 0.95, 0.58, 1.0))
 	elif _combo == 2:
-		combo_label.text = "Комбо: x2"
+		combo_label.text = "%s: x2" % combo_word
 		combo_label.add_theme_color_override("font_color", Color(0.45, 0.82, 1.0, 1.0))
 	else:
-		combo_label.text = "Комбо: x1"
+		combo_label.text = "%s: x1" % combo_word
 		combo_label.add_theme_color_override("font_color", Color(0.68, 0.65, 0.78, 1.0))
 
 	_update_timer_label()
 	_update_buff_hint()
 
 	if _is_mobile:
-		rook_button.text = "Ладья (+) прямые"
-		bishop_button.text = "Слон (×) диаг."
-		knight_button.text = "Конь (Г) прыжок"
-		restart_button.text = "Заново"
+		rook_button.text = Loc.tr_pair("Ладья (+) прямые", "Rook (+) straight")
+		bishop_button.text = Loc.tr_pair("Слон (×) диаг.", "Bishop (×) diag.")
+		knight_button.text = Loc.tr_pair("Конь (Г) прыжок", "Knight (L) leap")
+		restart_button.text = Loc.tr_pair("Заново", "Restart")
 	else:
-		rook_button.text = "[%s] Ладья (+) прямые" % SettingsManager.get_key_label(_settings.key_rook)
-		bishop_button.text = "[%s] Слон (×) диаг." % SettingsManager.get_key_label(_settings.key_bishop)
-		knight_button.text = "[%s] Конь (Г) прыжок" % SettingsManager.get_key_label(_settings.key_knight)
-		restart_button.text = "[%s] Заново" % SettingsManager.get_key_label(_settings.key_restart)
+		rook_button.text = Loc.tr_pair("[%s] Ладья (+) прямые", "[%s] Rook (+) straight") % SettingsManager.get_key_label(_settings.key_rook)
+		bishop_button.text = Loc.tr_pair("[%s] Слон (×) диаг.", "[%s] Bishop (×) diag.") % SettingsManager.get_key_label(_settings.key_bishop)
+		knight_button.text = Loc.tr_pair("[%s] Конь (Г) прыжок", "[%s] Knight (L) leap") % SettingsManager.get_key_label(_settings.key_knight)
+		restart_button.text = Loc.tr_pair("[%s] Заново", "[%s] Restart") % SettingsManager.get_key_label(_settings.key_restart)
 
 	var can_act: bool = (_app_state == AppState.PLAYING) and not _is_modal_open() and _queen_timer <= 0.0
 	rook_button.disabled = (not can_act) or _current_piece == ChessRules.PieceType.ROOK
@@ -2889,21 +3059,21 @@ func _update_hud() -> void:
 func _update_buff_hint() -> void:
 	var tags: Array[String] = []
 	if _teleport_targeting:
-		tags.append("ТЕЛЕПОРТ: выбери клетку!")
+		tags.append(Loc.tr_pair("ТЕЛЕПОРТ: выбери клетку!", "TELEPORT: pick a tile!"))
 	if _has_shield:
-		tags.append("ЩИТ")
+		tags.append(Loc.tr_pair("ЩИТ", "SHIELD"))
 	if _slow_timer > 0.0 or _teleport_slow_timer > 0.0:
 		var pct: int = roundi((1.0 - _get_hazard_time_scale()) * 100.0)
 		var rem: float = maxf(_slow_timer, _teleport_slow_timer)
-		tags.append("-%d%%:%.1fс" % [pct, rem])
+		tags.append(Loc.tr_pair("-%d%%:%.1fс", "-%d%%:%.1fs") % [pct, rem])
 	if _queen_timer > 0.0:
-		tags.append("ФЕРЗЬ:%.1fс" % _queen_timer)
+		tags.append(Loc.tr_pair("ФЕРЗЬ:%.1fс", "QUEEN:%.1fs") % _queen_timer)
 
 	if not tags.is_empty():
-		hint_label.text = "Баффы: " + " | ".join(tags)
+		hint_label.text = Loc.tr_pair("Баффы: ", "Buffs: ") + " | ".join(tags)
 		hint_label.add_theme_color_override("font_color", Color(0.42, 0.90, 0.96, 1.0))
 	else:
-		hint_label.text = "Комбо 1-3х: x2=+15 x3=+20 x4+=+30"
+		hint_label.text = Loc.tr_pair("Комбо 1-3х: x2=+15 x3=+20 x4+=+30", "Combo 1-3m: x2=+15 x3=+20 x4+=+30")
 		hint_label.add_theme_color_override("font_color", Color(0.68, 0.65, 0.78, 1.0))
 
 
@@ -2926,21 +3096,21 @@ func _update_coin_pips() -> void:
 
 
 func _update_timer_label() -> void:
-	var txt: String = "Старт: 1 ход"
+	var txt: String = Loc.tr_pair("Старт: 1 ход", "Start: 1 move")
 	if _app_state == AppState.GAME_OVER or _app_state == AppState.DUEL_SPECTATING:
-		txt = "Стоп"
+		txt = Loc.tr_pair("Стоп", "Stop")
 	elif _app_state == AppState.PAUSED:
-		txt = "Пауза"
+		txt = Loc.tr_pair("Пауза", "Paused")
 	elif _teleport_targeting:
-		txt = "СТОП: точка!"
+		txt = Loc.tr_pair("СТОП: точка!", "STOP: target!")
 	elif _hazard_phase == HazardPhase.WARNING:
-		txt = "Удар: %.1fс" % maxf(_hazard_timer, 0.0)
+		txt = Loc.tr_pair("Удар: %.1fс", "Strike: %.1fs") % maxf(_hazard_timer, 0.0)
 	elif _hazard_phase == HazardPhase.WAVE_TELEGRAPH:
-		txt = "Волна: %.1fс" % maxf(_hazard_timer, 0.0)
+		txt = Loc.tr_pair("Волна: %.1fс", "Wave: %.1fs") % maxf(_hazard_timer, 0.0)
 	elif _hazard_phase == HazardPhase.WAVE_ROLLING and _active_wave != null:
-		txt = "Волна %d/%d" % [_wave_step_index + 1, _active_wave.step_count()]
+		txt = Loc.tr_pair("Волна %d/%d", "Wave %d/%d") % [_wave_step_index + 1, _active_wave.step_count()]
 	elif _hazard_phase == HazardPhase.COOLDOWN:
-		txt = "Удар: ..."
+		txt = Loc.tr_pair("Удар: ...", "Strike: ...")
 	timer_label.text = txt
 	if _is_duel:
 		duel_timer_label.text = txt

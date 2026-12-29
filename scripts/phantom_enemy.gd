@@ -116,16 +116,16 @@ func pick_next_move_cell(
 static func get_enemy_name(t: EnemyType) -> String:
 	match t:
 		EnemyType.ROOK:
-			return "Призрак-Ладья"
+			return Loc.tr_pair("Чёрная Ладья", "Black Rook")
 		EnemyType.BISHOP:
-			return "Призрак-Слон"
+			return Loc.tr_pair("Чёрный Слон", "Black Bishop")
 		EnemyType.KNIGHT:
-			return "Призрак-Конь"
+			return Loc.tr_pair("Чёрный Конь", "Black Knight")
 		EnemyType.PAWN:
-			return "Призрак-Пешка"
+			return Loc.tr_pair("Чёрная Пешка", "Black Pawn")
 		EnemyType.QUEEN:
-			return "Призрак-Ферзь"
-	return "Призрак"
+			return Loc.tr_pair("Чёрный Ферзь", "Black Queen")
+	return Loc.tr_pair("Чёрный Враг", "Black Enemy")
 
 
 static func get_enemy_color(t: EnemyType) -> Color:

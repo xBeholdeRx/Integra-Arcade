@@ -6,11 +6,17 @@ extends RefCounted
 
 const STAGE_THRESHOLDS: Array[int] = [0, 250, 750, 1500]
 const STAGE_SIZES: Array[int] = [7, 8, 9, 10]
-const STAGE_NAMES: Array[String] = [
+const STAGE_NAMES_RU: Array[String] = [
 	"Колонны",
 	"Кольцо Ворот",
 	"Бастионы",
 	"Собор",
+]
+const STAGE_NAMES_EN: Array[String] = [
+	"Pillars",
+	"Gate Ring",
+	"Bastions",
+	"Cathedral",
 ]
 
 const STAGE_0_WALL_COUNT: int = 6
@@ -57,8 +63,9 @@ static func get_board_size(stage: int) -> int:
 
 
 static func get_stage_name(stage: int) -> String:
-	var clamped: int = clampi(stage, 0, STAGE_NAMES.size() - 1)
-	return STAGE_NAMES[clamped]
+	var names: Array[String] = STAGE_NAMES_EN if Loc.is_en() else STAGE_NAMES_RU
+	var clamped: int = clampi(stage, 0, names.size() - 1)
+	return names[clamped]
 
 
 static func get_next_threshold(stage: int) -> int:

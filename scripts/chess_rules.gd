@@ -52,14 +52,14 @@ static func is_inside_board(cell: Vector2i, board_size: int = DEFAULT_BOARD_SIZE
 static func get_piece_name(piece: PieceType) -> String:
 	match piece:
 		PieceType.ROOK:
-			return "Ладья"
+			return Loc.tr_pair("Ладья", "Rook")
 		PieceType.BISHOP:
-			return "Слон"
+			return Loc.tr_pair("Слон", "Bishop")
 		PieceType.KNIGHT:
-			return "Конь"
+			return Loc.tr_pair("Конь", "Knight")
 		PieceType.QUEEN:
-			return "Ферзь"
-	return "Фигура"
+			return Loc.tr_pair("Ферзь", "Queen")
+	return Loc.tr_pair("Фигура", "Piece")
 
 
 static func get_piece_color(piece: PieceType) -> Color:
