@@ -722,19 +722,102 @@ func _draw() -> void:
 	var by: float = _board_offset.y
 	var bs: float = float(_board_pixel_size)
 
-	# 1. Глубокая тень каменного алтаря + резная рамка с бронзовой окантовкой (под областью обрезки)
-	draw_rect(Rect2(bx - 5.0, by - 4.0, bs + 14.0, bs + 14.0), COLOR_ALTAR_SHADOW, true)
-	draw_rect(Rect2(bx - 7.0, by - 7.0, bs + 14.0, bs + 14.0), COLOR_ALTAR_OUTER, true)
-	draw_rect(Rect2(bx - 6.0, by - 6.0, bs + 12.0, bs + 12.0), COLOR_ALTAR_BEVEL, false, 2.0)
-	var trim_col: Color = Color(0.78, 0.42, 1.0, 1.0) if _teleport_targeting else (Color(0.26, 0.88, 0.84, 1.0) if _slow_active else COLOR_ALTAR_GOLD)
-	draw_rect(Rect2(bx - 4.0, by - 4.0, bs + 8.0, bs + 8.0), trim_col, false, 1.0)
-	draw_rect(Rect2(bx - 2.0, by - 2.0, bs + 4.0, bs + 4.0), COLOR_ALTAR_INNER, true)
+	# 1. Глубокая падающая тень каменного алтаря + резной бордюр из серых кирпичных блоков со мхом
+	draw_rect(Rect2(bx - 8.0, by - 7.0, bs + 21.0, bs + 21.0), Color(0.012, 0.014, 0.022, 0.86), true)
+	draw_rect(Rect2(bx - 10.0, by - 10.0, bs + 20.0, bs + 20.0), Color("#0d0f15"), true)
+
+	_draw_stone_border_frame(bx, by, bs)
+
+	# Внутренняя тонкая руническая окантовка (меняет цвет при Замедлении / Телепорте)
+	var trim_col: Color = Color(0.78, 0.42, 1.0, 1.0) if _teleport_targeting else (Color(0.28, 0.90, 0.84, 1.0) if _slow_active else Color("#7a725c"))
+	draw_rect(Rect2(bx - 3.0, by - 3.0, bs + 6.0, bs + 6.0), Color("#101218"), true)
+	draw_rect(Rect2(bx - 2.0, by - 2.0, bs + 4.0, bs + 4.0), trim_col, false, 1.0)
+	draw_rect(Rect2(bx - 1.0, by - 1.0, bs + 2.0, bs + 2.0), Color("#0b0d12"), true)
 
 	# Полоса прогресса обрыва под нижней гранью арены в «Забеге»
 	if _is_runner:
-		var cliff_bar_y: float = by + bs + 1.0
-		draw_rect(Rect2(bx, cliff_bar_y, bs, 3.0), Color(0.06, 0.06, 0.09, 0.95), true)
-		draw_rect(Rect2(bx, cliff_bar_y, roundf(bs * _runner_cliff_progress), 3.0), Color(0.92, 0.18, 0.24, 0.95), true)
+		var cliff_bar_y: float = by + bs + 3.0
+		draw_rect(Rect2(bx, cliff_bar_y, bs, 3.0), Color(0.05, 0.055, 0.08, 0.96), true)
+		draw_rect(Rect2(bx, cliff_bar_y, roundf(bs * _runner_cliff_progress), 3.0), Color(0.92, 0.18, 0.24, 0.96), true)
+
+
+func _draw_stone_border_frame(bx: float, by: float, bs: float) -> void:
+	var c_mortar: Color = Color("#101218")
+	var c_shadow: Color = Color("#20242e")
+	var c_mid: Color = Color("#343a47")
+	var c_worn: Color = Color("#464e5e")
+	var c_hi: Color = Color("#656e82")
+	var c_moss_d: Color = Color("#1e331f")
+	var c_moss_m: Color = Color("#365930")
+	var c_moss_l: Color = Color("#548041")
+
+	var seg_count: int = maxi(_board_size, 7)
+	var seg_len: float = bs / float(seg_count)
+
+	# Верхняя и нижняя каменные балки из сегментов
+	for i: int in range(seg_count):
+		var sx: float = bx + float(i) * seg_len
+		var sw: float = seg_len
+		# Верхний камень (y: by-9 .. by-3)
+		var top_tone: Color = c_worn if (i % 3 == 0) else c_mid
+		draw_rect(Rect2(sx + 1.0, by - 9.0, sw - 1.0, 6.0), top_tone, true)
+		draw_rect(Rect2(sx + 1.0, by - 9.0, sw - 1.0, 1.0), c_hi, true)
+		draw_rect(Rect2(sx + 1.0, by - 4.0, sw - 1.0, 1.0), c_shadow, true)
+		draw_rect(Rect2(sx, by - 9.0, 1.0, 6.0), c_mortar, true)
+		# Нижний камень (y: by+bs+3 .. by+bs+9)
+		var bot_tone: Color = c_mid if (i % 2 == 0) else c_shadow.lerp(c_mid, 0.65)
+		draw_rect(Rect2(sx + 1.0, by + bs + 3.0, sw - 1.0, 6.0), bot_tone, true)
+		draw_rect(Rect2(sx + 1.0, by + bs + 3.0, sw - 1.0, 1.0), c_worn, true)
+		draw_rect(Rect2(sx + 1.0, by + bs + 8.0, sw - 1.0, 1.0), c_shadow, true)
+		draw_rect(Rect2(sx, by + bs + 3.0, 1.0, 6.0), c_mortar, true)
+
+		# Небольшие трещины и пучки мха на отдельных камнях рамки
+		if i == 1 or i == seg_count - 2:
+			draw_rect(Rect2(sx + 3.0, by - 9.0, 4.0, 2.0), c_moss_m, true)
+			draw_rect(Rect2(sx + 4.0, by - 9.0, 2.0, 1.0), c_moss_l, true)
+			draw_rect(Rect2(sx + 2.0, by - 7.0, 2.0, 1.0), c_moss_d, true)
+		if i == 2 or i == seg_count - 3:
+			draw_rect(Rect2(sx + sw - 7.0, by + bs + 7.0, 4.0, 2.0), c_moss_m, true)
+			draw_rect(Rect2(sx + sw - 6.0, by + bs + 7.0, 2.0, 1.0), c_moss_l, true)
+		if i == 3:
+			draw_line(Vector2(sx + 12.0, by - 9.0), Vector2(sx + 15.0, by - 5.0), c_mortar, 1.0)
+
+	# Левая и правая каменные балки
+	for i: int in range(seg_count):
+		var sy: float = by + float(i) * seg_len
+		var sh: float = seg_len
+		# Левый камень (x: bx-9 .. bx-3)
+		var l_tone: Color = c_worn if (i % 2 == 1) else c_mid
+		draw_rect(Rect2(bx - 9.0, sy + 1.0, 6.0, sh - 1.0), l_tone, true)
+		draw_rect(Rect2(bx - 9.0, sy + 1.0, 1.0, sh - 1.0), c_hi, true)
+		draw_rect(Rect2(bx - 4.0, sy + 1.0, 1.0, sh - 1.0), c_shadow, true)
+		draw_rect(Rect2(bx - 9.0, sy, 6.0, 1.0), c_mortar, true)
+		# Правый камень (x: bx+bs+3 .. bx+bs+9)
+		var r_tone: Color = c_mid if (i % 3 != 0) else c_shadow.lerp(c_mid, 0.7)
+		draw_rect(Rect2(bx + bs + 3.0, sy + 1.0, 6.0, sh - 1.0), r_tone, true)
+		draw_rect(Rect2(bx + bs + 3.0, sy + 1.0, 1.0, sh - 1.0), c_worn, true)
+		draw_rect(Rect2(bx + bs + 8.0, sy + 1.0, 1.0, sh - 1.0), c_shadow, true)
+		draw_rect(Rect2(bx + bs + 3.0, sy, 6.0, 1.0), c_mortar, true)
+
+		if i == 2 or i == seg_count - 2:
+			draw_rect(Rect2(bx - 9.0, sy + 5.0, 2.0, 4.0), c_moss_m, true)
+			draw_rect(Rect2(bx - 9.0, sy + 6.0, 1.0, 2.0), c_moss_l, true)
+		if i == 1 or i == seg_count - 3:
+			draw_rect(Rect2(bx + bs + 7.0, sy + sh - 8.0, 2.0, 4.0), c_moss_m, true)
+			draw_rect(Rect2(bx + bs + 6.0, sy + sh - 7.0, 1.0, 2.0), c_moss_d, true)
+
+	# Угловые опорные камни (10x10)
+	for corner: Vector2 in [
+		Vector2(bx - 9.0, by - 9.0),
+		Vector2(bx + bs + 3.0, by - 9.0),
+		Vector2(bx - 9.0, by + bs + 3.0),
+		Vector2(bx + bs + 3.0, by + bs + 3.0),
+	]:
+		draw_rect(Rect2(corner.x, corner.y, 6.0, 6.0), c_worn, true)
+		draw_rect(Rect2(corner.x, corner.y, 6.0, 1.0), c_hi, true)
+		draw_rect(Rect2(corner.x, corner.y, 1.0, 6.0), c_hi, true)
+		draw_rect(Rect2(corner.x, corner.y + 5.0, 6.0, 1.0), c_shadow, true)
+		draw_rect(Rect2(corner.x + 5.0, corner.y, 1.0, 6.0), c_shadow, true)
 
 
 func _on_world_drawer_draw() -> void:
@@ -754,13 +837,27 @@ func _on_world_drawer_draw() -> void:
 			var is_pit: bool = _runner_next_pits.has(Vector2i(x, 0)) if is_lookahead else _pit_cells.has(cell)
 
 			if is_pit:
-				# Бездна / провал в полу (перепрыгивает только Конь или Телепорт!)
-				d.draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), float(TILE_SIZE)), Color(0.025, 0.028, 0.042, 1.0), true)
-				d.draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), 5.0), Color(0.14, 0.16, 0.21, 1.0), true)
-				d.draw_rect(Rect2(pos.x + 1.0, pos.y + 5.0, float(TILE_SIZE - 2), 3.0), Color(0.07, 0.08, 0.11, 1.0), true)
-				d.draw_rect(Rect2(pos.x + 1.0, pos.y + 1.0, float(TILE_SIZE - 2), float(TILE_SIZE - 2)), Color(0.01, 0.01, 0.02, 0.9), false, 2.0)
-				d.draw_line(pos + Vector2(6.0, 14.0), pos + Vector2(14.0, 22.0), Color(0.08, 0.09, 0.13, 0.7), 1.5)
-				d.draw_line(pos + Vector2(24.0, 12.0), pos + Vector2(18.0, 24.0), Color(0.08, 0.09, 0.13, 0.7), 1.5)
+				# Детализированный провал в подземелье: слоистая кирпичная стенка, сколы и свисающий мох!
+				var p_wy: int = y - world_scroll_offset
+				d.draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), float(TILE_SIZE)), Color("#05060a"), true)
+				# Верхний срез кладки, уходящий в темноту провала (2 курса кирпича)
+				d.draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), 5.0), Color("#252a35"), true)
+				d.draw_rect(Rect2(pos.x, pos.y, float(TILE_SIZE), 1.0), Color("#464e5e"), true)
+				d.draw_rect(Rect2(pos.x, pos.y + 4.0, float(TILE_SIZE), 1.0), Color("#0d0f15"), true)
+				d.draw_rect(Rect2(pos.x + 10.0, pos.y + 1.0, 1.0, 4.0), Color("#0d0f15"), true)
+				d.draw_rect(Rect2(pos.x + 22.0, pos.y + 1.0, 1.0, 4.0), Color("#0d0f15"), true)
+				d.draw_rect(Rect2(pos.x, pos.y + 5.0, float(TILE_SIZE), 4.0), Color("#14171f"), true)
+				d.draw_rect(Rect2(pos.x + 15.0, pos.y + 5.0, 1.0, 4.0), Color("#08090d"), true)
+				d.draw_rect(Rect2(pos.x, pos.y + 9.0, float(TILE_SIZE), 3.0), Color("#0a0c11"), true)
+				# Боковые обломки стен провала
+				d.draw_rect(Rect2(pos.x, pos.y, 2.0, float(TILE_SIZE)), Color("#11141c"), true)
+				d.draw_rect(Rect2(pos.x + 30.0, pos.y, 2.0, float(TILE_SIZE)), Color("#0d0f16"), true)
+				d.draw_rect(Rect2(pos.x, pos.y + 30.0, float(TILE_SIZE), 2.0), Color("#0a0c12"), true)
+				# Свисающая прядь мха в провал на части ям
+				if posmod(x * 7 + p_wy * 11, 3) == 0:
+					d.draw_rect(Rect2(pos.x + 6.0, pos.y + 2.0, 3.0, 5.0), Color("#2c4a2a"), true)
+					d.draw_rect(Rect2(pos.x + 7.0, pos.y + 7.0, 2.0, 3.0), Color("#1e331f"), true)
+					d.draw_rect(Rect2(pos.x + 7.0, pos.y + 2.0, 1.0, 2.0), Color("#4c783d"), true)
 				continue
 
 			var draw_pos: Vector2 = pos
@@ -1015,18 +1112,23 @@ func _on_world_drawer_draw() -> void:
 			var tint: Color = Color(g_col.r, g_col.g, g_col.b, g_ratio * 0.42)
 			d.draw_texture_rect(g_tex, Rect2(g_pos.x - 16.0, g_pos.y - 16.0, float(TILE_SIZE), float(TILE_SIZE)), false, tint)
 
-	# 11. Контактная тень + Аура баффов + Фигура игрока
+	# 11. Контактная тень + Мягкий свет под белой фигурой игрока + Фигура (ровно посажена на пьедестал!)
 	var player_visual: Vector2 = _cell_to_board_center(_player_cell) + _player_dash_offset
-	var idle_bob: float = 0.0 if _is_game_over else (sin(_anim_time * 3.5) * 0.6)
+	var idle_bob: float = 0.0 if _is_game_over else (0.0 if sin(_anim_time * 3.4) < 0.35 else -1.0)
 	d.draw_rect(
-		Rect2(player_visual.x - 10.0, player_visual.y + 11.0, 20.0, 4.0),
-		Color(0.01, 0.01, 0.03, 0.48),
+		Rect2(roundf(player_visual.x - 11.0), roundf(player_visual.y + 11.0), 22.0, 4.0),
+		Color(0.01, 0.01, 0.025, 0.58),
+		true
+	)
+	d.draw_rect(
+		Rect2(roundf(player_visual.x - 9.0), roundf(player_visual.y + 12.0), 18.0, 3.0),
+		Color(0.0, 0.0, 0.015, 0.42),
 		true
 	)
 	if _player_piece == ChessRules.PieceType.QUEEN and not _is_game_over:
-		var qglow: float = 0.25 + 0.14 * sin(_anim_time * 8.0)
+		var qglow: float = 0.24 + 0.12 * sin(_anim_time * 8.0)
 		d.draw_rect(
-			Rect2(player_visual.x - 15.0, player_visual.y - 15.0, 30.0, 30.0),
+			Rect2(roundf(player_visual.x - 15.0), roundf(player_visual.y - 15.0), 30.0, 30.0),
 			Color(1.0, 0.84, 0.28, qglow),
 			true
 		)
@@ -1034,8 +1136,8 @@ func _on_world_drawer_draw() -> void:
 	if piece_tex != null:
 		var draw_size: float = float(TILE_SIZE) * _piece_scale
 		var top_left: Vector2 = Vector2(
-			player_visual.x - draw_size * 0.5,
-			player_visual.y - draw_size * 0.5 + idle_bob
+			roundf(player_visual.x - draw_size * 0.5),
+			roundf(player_visual.y - draw_size * 0.5 + idle_bob)
 		)
 		var tint: Color = Color(1.0, 0.32, 0.32, 1.0) if _is_game_over else Color.WHITE
 		d.draw_texture_rect(piece_tex, Rect2(top_left.x, top_left.y, draw_size, draw_size), false, tint)
@@ -1083,11 +1185,16 @@ func _on_overlay_drawer_draw() -> void:
 	var by: float = _board_offset.y
 	var bs: float = float(_board_pixel_size)
 
-	# 12. 4 кованых угловых заклёпки на каменной оправе арены (поверх области обрезки)
-	_draw_corner_brazier(ov, Vector2(bx - 5.0, by - 5.0), 0.0)
-	_draw_corner_brazier(ov, Vector2(bx + bs + 5.0, by - 5.0), 1.7)
-	_draw_corner_brazier(ov, Vector2(bx - 5.0, by + bs + 5.0), 3.1)
-	_draw_corner_brazier(ov, Vector2(bx + bs + 5.0, by + bs + 5.0), 4.6)
+	# Мягкая внутренняя тень (ambient occlusion) от каменной рамки на пол подземелья
+	ov.draw_rect(Rect2(bx, by, bs, 3.0), Color(0.01, 0.012, 0.02, 0.34), true)
+	ov.draw_rect(Rect2(bx, by, 3.0, bs), Color(0.01, 0.012, 0.02, 0.26), true)
+	ov.draw_rect(Rect2(bx, by + bs - 2.0, bs, 2.0), Color(0.01, 0.012, 0.02, 0.22), true)
+
+	# 12. 4 живых кованых подземельных жаровни с мерцающим огнём на углах каменного алтаря!
+	_draw_corner_brazier(ov, Vector2(bx - 6.0, by - 6.0), 0.0)
+	_draw_corner_brazier(ov, Vector2(bx + bs + 6.0, by - 6.0), 1.7)
+	_draw_corner_brazier(ov, Vector2(bx - 6.0, by + bs + 6.0), 3.1)
+	_draw_corner_brazier(ov, Vector2(bx + bs + 6.0, by + bs + 6.0), 4.6)
 
 	# 14. Всплывающие очки
 	var font: Font = _pixel_font if _pixel_font != null else ThemeDB.fallback_font
@@ -1147,11 +1254,24 @@ func _draw_corner_brackets(canvas: CanvasItem, tile_pos: Vector2, inset: float, 
 	canvas.draw_rect(Rect2(x1 - t, y1 - length, t, length), color, true)
 
 
-func _draw_corner_brazier(canvas: CanvasItem, center: Vector2, _seed_offset: float) -> void:
-	canvas.draw_rect(Rect2(center.x - 4.0, center.y - 4.0, 8.0, 8.0), Color(0.04, 0.045, 0.065, 1.0), true)
-	canvas.draw_rect(Rect2(center.x - 3.0, center.y - 3.0, 6.0, 6.0), Color(0.32, 0.35, 0.43, 1.0), true)
-	canvas.draw_rect(Rect2(center.x - 2.0, center.y - 2.0, 4.0, 4.0), Color(0.56, 0.60, 0.70, 1.0), true)
-	canvas.draw_rect(Rect2(center.x - 1.0, center.y - 1.0, 2.0, 2.0), Color(0.84, 0.86, 0.92, 1.0), true)
+func _draw_corner_brazier(canvas: CanvasItem, center: Vector2, seed_offset: float) -> void:
+	var flicker: float = 0.88 + 0.12 * sin(_anim_time * 11.0 + seed_offset) + 0.06 * sin(_anim_time * 23.0 + seed_offset * 2.1)
+	var sway_x: float = roundf(sin(_anim_time * 9.0 + seed_offset) * 0.8)
+	# Мягкое многослойное факельное свечение на каменные углы доски (без резкого кольца)
+	canvas.draw_circle(center, 28.0 * flicker, Color(1.0, 0.50, 0.14, 0.022 * flicker))
+	canvas.draw_circle(center, 20.0 * flicker, Color(1.0, 0.56, 0.18, 0.032 * flicker))
+	canvas.draw_circle(center, 13.0 * flicker, Color(1.0, 0.66, 0.24, 0.052 * flicker))
+	canvas.draw_circle(center, 8.0 * flicker, Color(1.0, 0.78, 0.34, 0.075 * flicker))
+	# Кованая железная чаша жаровни
+	canvas.draw_rect(Rect2(center.x - 5.0, center.y - 4.0, 10.0, 9.0), Color("#0c0e14"), true)
+	canvas.draw_rect(Rect2(center.x - 4.0, center.y - 3.0, 8.0, 7.0), Color("#2c313d"), true)
+	canvas.draw_rect(Rect2(center.x - 4.0, center.y - 3.0, 8.0, 1.0), Color("#596275"), true)
+	canvas.draw_rect(Rect2(center.x - 3.0, center.y - 2.0, 6.0, 5.0), Color("#151821"), true)
+	# Живое пиксельное пламя (3 слоя: багровый -> янтарный -> горячее ядро)
+	canvas.draw_rect(Rect2(center.x - 3.0, center.y - 2.0, 6.0, 4.0), Color(0.86, 0.24, 0.10, 0.92), true)
+	canvas.draw_rect(Rect2(center.x - 2.0 + sway_x, center.y - 4.0, 4.0, 4.0), Color(1.0, 0.56, 0.14, 0.96), true)
+	canvas.draw_rect(Rect2(center.x - 1.0 + sway_x, center.y - 5.0, 2.0, 3.0), Color(1.0, 0.88, 0.42, 0.98), true)
+	canvas.draw_rect(Rect2(center.x - 1.0, center.y - 1.0, 2.0, 2.0), Color(1.0, 0.96, 0.78, 1.0), true)
 
 
 func _draw_wave_chevron(canvas: CanvasItem, center: Vector2, dir: Vector2i, col: Color) -> void:

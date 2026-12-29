@@ -61,29 +61,43 @@ func _draw() -> void:
 	var vw: int = ceili(_view_size.x)
 	var vh: int = ceili(_view_size.y)
 
-	# 1. Бесшовная мрачная готическая каменная кладка на весь экран
+	# 1. Бесшовная пиксельная кирпичная кладка подземелья на весь экран (1:1 texel density)
 	if _stone_tex != null:
 		for y: int in range(0, vh + 64, 64):
 			for x: int in range(0, vw + 64, 64):
 				draw_texture_rect(_stone_tex, Rect2(float(x), float(y), 64.0, 64.0), false)
 	else:
-		draw_rect(Rect2(0.0, 0.0, _view_size.x, _view_size.y), Color(0.065, 0.072, 0.095), true)
+		draw_rect(Rect2(0.0, 0.0, _view_size.x, _view_size.y), Color(0.055, 0.062, 0.082), true)
 
-	# 2. Холодный лунный свет сверху и глубокая мрачная виньетка по краям
-	var moon: float = 0.94 + 0.06 * sin(_time * 1.6)
-	draw_circle(Vector2(_view_size.x * 0.28, 12.0), 210.0, Color(0.68, 0.76, 0.94, 0.042 * moon))
-	draw_circle(Vector2(_view_size.x * 0.78, _view_size.y * 0.88), 180.0, Color(0.55, 0.08, 0.14, 0.032))
+	# 1б. Архитектурные вертикальные каменные пилястры и глубокие ниши на заднем плане
+	var rib_step: int = 128
+	for rx: int in range(0, vw + rib_step, rib_step):
+		draw_rect(Rect2(float(rx), 0.0, 8.0, _view_size.y), Color(0.02, 0.024, 0.036, 0.36), true)
+		draw_rect(Rect2(float(rx) + 8.0, 0.0, 2.0, _view_size.y), Color(0.32, 0.36, 0.45, 0.10), true)
 
-	draw_rect(Rect2(0.0, 0.0, _view_size.x, 12.0), Color(0.02, 0.022, 0.035, 0.62), true)
-	draw_rect(Rect2(0.0, _view_size.y - 12.0, _view_size.x, 12.0), Color(0.02, 0.022, 0.035, 0.72), true)
+	# 2. Атмосферный свет подземелья: холодный лунный просвет сверху + мягкое тепло жаровен у арены
+	var moon: float = 0.94 + 0.06 * sin(_time * 1.5)
+	var torch: float = 0.92 + 0.08 * sin(_time * 7.2)
+	draw_circle(Vector2(_view_size.x * 0.28, 10.0), 220.0, Color(0.62, 0.72, 0.92, 0.045 * moon))
+	draw_circle(Vector2(_view_size.x * 0.28, _view_size.y * 0.50), 210.0, Color(0.95, 0.54, 0.20, 0.032 * torch))
+	draw_circle(Vector2(_view_size.x * 0.80, _view_size.y * 0.85), 170.0, Color(0.24, 0.42, 0.28, 0.028))
 
-	# 3. Медленно оседающий холодный пепел в воздухе
-	for mote: Dictionary in _ash:
+	# Мягкая глубокая виньетка по краям подземелья
+	draw_rect(Rect2(0.0, 0.0, _view_size.x, 18.0), Color(0.015, 0.018, 0.028, 0.56), true)
+	draw_rect(Rect2(0.0, 0.0, _view_size.x, 7.0), Color(0.01, 0.012, 0.02, 0.65), true)
+	draw_rect(Rect2(0.0, _view_size.y - 18.0, _view_size.x, 18.0), Color(0.015, 0.018, 0.028, 0.64), true)
+	draw_rect(Rect2(0.0, _view_size.y - 7.0, _view_size.x, 7.0), Color(0.01, 0.012, 0.02, 0.75), true)
+	draw_rect(Rect2(0.0, 0.0, 14.0, _view_size.y), Color(0.015, 0.018, 0.028, 0.44), true)
+	draw_rect(Rect2(_view_size.x - 14.0, 0.0, 14.0, _view_size.y), Color(0.015, 0.018, 0.028, 0.44), true)
+
+	# 3. Медленно оседающая каменная пыль, споры и редкие тёплые искры жаровен
+	for i: int in range(_ash.size()):
+		var mote: Dictionary = _ash[i]
 		var ex: float = float(mote["x"]) + sin(_time * 0.9 + float(mote["phase"])) * float(mote["sway"])
 		var ey: float = float(mote["y"])
 		var sz: float = float(mote["size"])
 		var a: float = float(mote["alpha"]) * (0.7 + 0.3 * sin(_time * 2.8 + float(mote["phase"])))
-		var col: Color = Color(0.76, 0.80, 0.88, a)
+		var col: Color = Color(1.0, 0.66, 0.28, a * 1.15) if (i % 6 == 0) else Color(0.74, 0.78, 0.86, a)
 		draw_rect(Rect2(roundf(ex), roundf(ey), sz, sz), col, true)
 
 	# 4. Тревожная пульсирующая кровавая виньетка по краям экрана, когда остался 1 ход!
