@@ -164,6 +164,10 @@ enum HazardPhase {
 @onready var settings_reset_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/BottomRow/ResetSettingsButton
 @onready var settings_back_button: Button = $SettingsOverlay/Center/Panel/Margin/VBox/BottomRow/BackSettingsButton
 
+@onready var restart_confirm_overlay: Control = $RestartConfirmOverlay
+@onready var restart_confirm_yes_btn: Button = $RestartConfirmOverlay/Center/Panel/Margin/VBox/BtnRow/RestartConfirmYesBtn
+@onready var restart_confirm_no_btn: Button = $RestartConfirmOverlay/Center/Panel/Margin/VBox/BtnRow/RestartConfirmNoBtn
+
 var _settings: SettingsManager = SettingsManager.new()
 var _sfx: SfxPlayer
 var _duel: DuelClient
@@ -175,6 +179,7 @@ var _how_to_page: int = 0
 var _guide_textures: Array[Texture2D] = []
 var _records_open: bool = false
 var _duel_lobby_open: bool = false
+var _restart_confirm_open: bool = false
 var _rebinding_action: String = ""
 
 var _is_blitz: bool = false
@@ -282,7 +287,9 @@ func _notification(what: int) -> void:
 
 
 func _handle_android_back() -> void:
-	if _settings_open:
+	if _restart_confirm_open:
+		_close_restart_confirm()
+	elif _settings_open:
 		_close_settings()
 	elif _records_open:
 		_close_records()
@@ -315,7 +322,7 @@ func _connect_signals() -> void:
 	rook_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.ROOK))
 	bishop_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.BISHOP))
 	knight_button.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.KNIGHT))
-	restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz, _is_runner))
+	restart_button.pressed.connect(_open_restart_confirm)
 	pause_hud_button.pressed.connect(_toggle_pause)
 
 	duel_rook_btn.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.ROOK))
@@ -359,9 +366,12 @@ func _connect_signals() -> void:
 	_duel.error_occurred.connect(_on_duel_error)
 
 	pause_resume_button.pressed.connect(_resume_game)
-	pause_restart_button.pressed.connect(func() -> void: _start_new_run(_is_blitz, _is_runner))
+	pause_restart_button.pressed.connect(_open_restart_confirm)
 	pause_settings_button.pressed.connect(_open_settings)
 	pause_menu_button.pressed.connect(_enter_main_menu)
+
+	restart_confirm_yes_btn.pressed.connect(_confirm_restart_run)
+	restart_confirm_no_btn.pressed.connect(_close_restart_confirm)
 
 	lang_toggle_button.pressed.connect(_on_language_toggled)
 	volume_slider.value_changed.connect(_on_volume_changed)
@@ -380,7 +390,7 @@ func _connect_signals() -> void:
 
 
 func _is_modal_open() -> bool:
-	return _settings_open or _how_to_open or _records_open or _duel_lobby_open
+	return _settings_open or _how_to_open or _records_open or _duel_lobby_open or _restart_confirm_open
 
 
 func _on_viewport_size_changed() -> void:
@@ -400,6 +410,7 @@ func _on_viewport_size_changed() -> void:
 		settings_overlay,
 		duel_lobby_overlay,
 		duel_result_overlay,
+		restart_confirm_overlay,
 	]:
 		overlay.position = Vector2.ZERO
 		overlay.size = vp
@@ -588,7 +599,9 @@ func _input(event: InputEvent) -> void:
 
 	if key_event.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
-		if _settings_open:
+		if _restart_confirm_open:
+			_close_restart_confirm()
+		elif _settings_open:
 			_close_settings()
 		elif _how_to_open:
 			_close_how_to()
@@ -628,7 +641,7 @@ func _input(event: InputEvent) -> void:
 	elif key_event.keycode == _settings.key_knight:
 		_switch_piece(ChessRules.PieceType.KNIGHT)
 	elif not _is_duel and key_event.keycode == _settings.key_restart:
-		_start_new_run(_is_blitz, _is_runner)
+		_open_restart_confirm()
 
 
 func _style_form_buttons() -> void:
@@ -660,6 +673,7 @@ func _enter_main_menu() -> void:
 	_how_to_open = false
 	_records_open = false
 	_duel_lobby_open = false
+	_restart_confirm_open = false
 	_rebinding_action = ""
 	_apply_singleplayer_layout()
 	_sfx.set_music_ducked(true)
@@ -677,6 +691,7 @@ func _start_new_run(blitz: bool, runner: bool = false) -> void:
 	_how_to_open = false
 	_records_open = false
 	_duel_lobby_open = false
+	_restart_confirm_open = false
 	_rebinding_action = ""
 	_app_state = AppState.PLAYING
 	_apply_singleplayer_layout()
@@ -1262,6 +1277,7 @@ func _resume_game() -> void:
 	_how_to_open = false
 	_records_open = false
 	_duel_lobby_open = false
+	_restart_confirm_open = false
 	_rebinding_action = ""
 	_sfx.set_music_ducked(false)
 	_update_overlays()
@@ -1444,6 +1460,27 @@ func _close_settings() -> void:
 	_update_hud()
 
 
+func _open_restart_confirm() -> void:
+	if _is_duel or _app_state == AppState.MAIN_MENU or _app_state == AppState.GAME_OVER:
+		return
+	_sfx.play_ui_click()
+	_restart_confirm_open = true
+	_update_overlays()
+	_refresh_state(false)
+
+
+func _close_restart_confirm() -> void:
+	_sfx.play_ui_click()
+	_restart_confirm_open = false
+	_update_overlays()
+	_refresh_state(false)
+
+
+func _confirm_restart_run() -> void:
+	_restart_confirm_open = false
+	_start_new_run(_is_blitz, _is_runner)
+
+
 func _update_overlays() -> void:
 	var modal_open: bool = _is_modal_open()
 	main_menu_overlay.visible = (_app_state == AppState.MAIN_MENU) and not modal_open
@@ -1454,6 +1491,7 @@ func _update_overlays() -> void:
 	how_to_overlay.visible = _how_to_open
 	duel_lobby_overlay.visible = _duel_lobby_open
 	settings_overlay.visible = _settings_open
+	restart_confirm_overlay.visible = _restart_confirm_open
 
 
 func _on_language_toggled() -> void:
@@ -1534,6 +1572,12 @@ func _apply_localization() -> void:
 	duel_lobby_back_btn.text = ("Back" if en else "Назад") + esc_sfx
 	duel_rematch_button.text = "Rematch" if en else "Реванш"
 	duel_menu_button.text = "Main Menu" if en else "Главное меню"
+
+	# Подтверждение рестарта
+	($RestartConfirmOverlay/Center/Panel/Margin/VBox/RestartConfirmTitle as Label).text = "RESTART RUN?" if en else "НАЧАТЬ ЗАНОВО?"
+	($RestartConfirmOverlay/Center/Panel/Margin/VBox/RestartConfirmBody as Label).text = "Current run progress will be lost." if en else "Текущий прогресс забега будет потерян."
+	restart_confirm_yes_btn.text = "Yes, restart" if en else "Да, заново"
+	restart_confirm_no_btn.text = "Cancel" if en else "Отмена"
 
 	_sync_settings_ui()
 	_update_main_menu_ui()

@@ -1396,3 +1396,78 @@ size_flags_horizontal = 3
 focus_mode = 0
 theme_override_font_sizes/font_size = 12
 text = "Главное меню"
+
+[node name="RestartConfirmOverlay" type="Control" parent="."]
+visible = false
+layout_mode = 3
+anchors_preset = 0
+offset_right = 640.0
+offset_bottom = 360.0
+
+[node name="Backdrop" type="ColorRect" parent="RestartConfirmOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.025, 0.028, 0.042, 0.82)
+
+[node name="Center" type="CenterContainer" parent="RestartConfirmOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="RestartConfirmOverlay/Center"]
+custom_minimum_size = Vector2(340, 0)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="RestartConfirmOverlay/Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 16
+
+[node name="VBox" type="VBoxContainer" parent="RestartConfirmOverlay/Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="RestartConfirmTitle" type="Label" parent="RestartConfirmOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.82, 0.34, 1)
+theme_override_font_sizes/font_size = 15
+text = "НАЧАТЬ ЗАНОВО?"
+horizontal_alignment = 1
+
+[node name="RestartConfirmBody" type="Label" parent="RestartConfirmOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.86, 0.85, 0.88, 1)
+theme_override_font_sizes/font_size = 11
+text = "Текущий прогресс забега будет потерян."
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="BtnRow" type="HBoxContainer" parent="RestartConfirmOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="RestartConfirmYesBtn" type="Button" parent="RestartConfirmOverlay/Center/Panel/Margin/VBox/BtnRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_colors/font_color = Color(1, 0.48, 0.42, 1)
+theme_override_font_sizes/font_size = 12
+text = "Да, заново"
+
+[node name="RestartConfirmNoBtn" type="Button" parent="RestartConfirmOverlay/Center/Panel/Margin/VBox/BtnRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 12
+text = "Отмена"
