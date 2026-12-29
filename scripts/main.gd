@@ -130,6 +130,13 @@ enum HazardPhase {
 @onready var leaderboard_back_button: Button = $LeaderboardOverlay/Center/Panel/Margin/VBox/LeaderboardBackButton
 
 @onready var how_to_overlay: Control = $HowToPlayOverlay
+@onready var how_to_title_label: Label = $HowToPlayOverlay/Center/Panel/Margin/VBox/HowToTitle
+@onready var how_to_subtitle_label: Label = $HowToPlayOverlay/Center/Panel/Margin/VBox/HowToPageSubtitle
+@onready var how_to_image: TextureRect = $HowToPlayOverlay/Center/Panel/Margin/VBox/ImageCenter/HowToImage
+@onready var how_to_body_label: Label = $HowToPlayOverlay/Center/Panel/Margin/VBox/HowToBodyLabel
+@onready var how_to_prev_btn: Button = $HowToPlayOverlay/Center/Panel/Margin/VBox/NavRow/HowToPrevBtn
+@onready var how_to_dots_label: Label = $HowToPlayOverlay/Center/Panel/Margin/VBox/NavRow/HowToDotsLabel
+@onready var how_to_next_btn: Button = $HowToPlayOverlay/Center/Panel/Margin/VBox/NavRow/HowToNextBtn
 @onready var how_to_back_button: Button = $HowToPlayOverlay/Center/Panel/Margin/VBox/HowToBackButton
 
 @onready var pause_overlay: Control = $PauseOverlay
@@ -163,6 +170,8 @@ var _is_mobile: bool = false
 var _app_state: AppState = AppState.MAIN_MENU
 var _settings_open: bool = false
 var _how_to_open: bool = false
+var _how_to_page: int = 0
+var _guide_textures: Array[Texture2D] = []
 var _records_open: bool = false
 var _duel_lobby_open: bool = false
 var _rebinding_action: String = ""
@@ -247,6 +256,7 @@ func _ready() -> void:
 	add_child(_duel)
 
 	_style_form_buttons()
+	_load_guide_pages()
 	_connect_signals()
 
 	_is_mobile = SettingsManager.is_mobile_device()
@@ -329,6 +339,8 @@ func _connect_signals() -> void:
 	menu_settings_button.pressed.connect(_open_settings)
 	menu_quit_button.pressed.connect(func() -> void: get_tree().quit())
 	leaderboard_back_button.pressed.connect(_close_records)
+	how_to_prev_btn.pressed.connect(func() -> void: _step_how_to_page(-1))
+	how_to_next_btn.pressed.connect(func() -> void: _step_how_to_page(1))
 	how_to_back_button.pressed.connect(_close_how_to)
 
 	duel_mode_classic_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_CLASSIC))
@@ -403,7 +415,7 @@ func _apply_singleplayer_layout() -> void:
 	board_view.set_layout(_stage_offset + Vector2(20.0, 20.0), 1.0, true)
 	hud.position = _stage_offset + Vector2(356.0, 20.0)
 	opponent_board_view.visible = false
-	hud.visible = true
+	hud.visible = (_app_state != AppState.MAIN_MENU)
 	duel_hud.visible = false
 	duel_spectate_overlay.visible = false
 
@@ -592,6 +604,13 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if _is_modal_open():
+		if _how_to_open:
+			if key_event.keycode == KEY_LEFT or key_event.keycode == KEY_A:
+				get_viewport().set_input_as_handled()
+				_step_how_to_page(-1)
+			elif key_event.keycode == KEY_RIGHT or key_event.keycode == KEY_D:
+				get_viewport().set_input_as_handled()
+				_step_how_to_page(1)
 		return
 
 	if _app_state == AppState.GAME_OVER:
@@ -662,8 +681,9 @@ func _start_new_run(blitz: bool, runner: bool = false) -> void:
 	_rebinding_action = ""
 	_app_state = AppState.PLAYING
 	_apply_singleplayer_layout()
-	_sfx.set_music_ducked(false)
 	_prepare_board_for_new_run(blitz, -1, runner)
+	_sfx.set_battle_intensity(1.04 if _is_blitz else 1.0)
+	_sfx.set_music_ducked(false)
 	_update_overlays()
 	_refresh_state(false)
 
@@ -884,8 +904,9 @@ func _on_duel_started(match_seed: int, _is_host: bool, code: String, mode: Strin
 	var start_runner: bool = (_active_duel_mode == DuelClient.MODE_RUNNER)
 
 	_apply_duel_layout()
-	_sfx.set_music_ducked(false)
 	_prepare_board_for_new_run(start_blitz, match_seed, start_runner)
+	_sfx.set_battle_intensity(1.04 if start_blitz else 1.0)
+	_sfx.set_music_ducked(false)
 
 	# Сбрасываем визуал доски соперника в синхронный старт
 	opponent_board_view.clear_strike()
@@ -1273,9 +1294,21 @@ func _populate_leaderboard_ui() -> void:
 		leaderboard_list_box.add_child(row)
 
 
+func _load_guide_pages() -> void:
+	_guide_textures.clear()
+	for i: int in range(1, 6):
+		var path: String = "res://assets/ui/guide_page_%d.png" % i
+		if ResourceLoader.exists(path):
+			_guide_textures.append(load(path) as Texture2D)
+		else:
+			_guide_textures.append(null)
+
+
 func _open_how_to() -> void:
 	_sfx.play_ui_click()
 	_how_to_open = true
+	_how_to_page = 0
+	_update_how_to_page()
 	_update_overlays()
 
 
@@ -1283,6 +1316,60 @@ func _close_how_to() -> void:
 	_sfx.play_ui_click()
 	_how_to_open = false
 	_update_overlays()
+
+
+func _step_how_to_page(delta_page: int) -> void:
+	var next_page: int = clampi(_how_to_page + delta_page, 0, 4)
+	if next_page == _how_to_page:
+		return
+	_how_to_page = next_page
+	_sfx.play_page_turn()
+	_update_how_to_page()
+
+
+func _update_how_to_page() -> void:
+	var subtitles: Array[String] = [
+		"ФИГУРЫ И ПРЕВРАЩЕНИЯ",
+		"МОНЕТЫ, ХОДЫ И КОМБО",
+		"ЛОВУШКИ, ЭХО И ВОЛНЫ",
+		"ЧЁРНЫЕ ВРАГИ И РУНЫ",
+		"РЕЖИМЫ ИГРЫ",
+	]
+	var sub_colors: Array[Color] = [
+		Color(0.42, 0.84, 1.0, 1.0),
+		Color(0.98, 0.82, 0.34, 1.0),
+		Color(1.0, 0.44, 0.34, 1.0),
+		Color(0.84, 0.52, 1.0, 1.0),
+		Color(0.36, 0.92, 0.64, 1.0),
+	]
+	var controls_tip: String = "Переключай фигуры кнопками справа." if _is_mobile else "Смена фигур: %s / %s / %s или кнопки справа." % [
+		SettingsManager.get_key_label(_settings.key_rook),
+		SettingsManager.get_key_label(_settings.key_bishop),
+		SettingsManager.get_key_label(_settings.key_knight),
+	]
+	var bodies: Array[String] = [
+		"Ты играешь за БЕЛУЮ фигуру и можешь свободно превращаться:\nЛадья (+) бьёт по прямым, Слон (×) — по диагоналям,\nКонь (Г) перепрыгивает каменные стены и ямы! " + controls_tip,
+		"На поле всегда не больше 2 монет — бери монету ТОЛЬКО её фигурой!\nНа сбор даётся 5 ходов (7 в «Забеге»). Успеешь за 1–3 хода —\nкопишь комбо: x2 = +15, x3 = +20, x4+ = +30 (на 4-м ходе сброс).",
+		"Красные руны бьют через 2.2с (ускоряясь до 1.5с). С 100+ очков\nпоявляется Эхо-удар (II — второй удар через 0.65с рядом),\nс 250+ — Огненная волна (по 1 клетке), а на 250 / 750 / 1500 арена растёт!",
+		"Сруби ЧЁРНОГО врага, чтобы получить +25/+40 очк. и +2 хода!\nОпасайся чёрной Пешки: дойдя до верха, она станет Ферзём (0.8с).\nРуны: Щит (спасает 1 раз), Часы (-25%), Ферзь (5с), Телепорт (пауза + -25%).",
+		"Классика — рост арены 7×7 → 10×10. Блиц — сразу максимальная скорость.\nЗабег — плавная бесконечная дорога до 1.5x, ямы и 7 ходов.\nДуэль (Wi-Fi) — соревнование на очки с выбором любого режима!",
+	]
+
+	how_to_title_label.text = "КАК ИГРАТЬ  •  %d / 5" % (_how_to_page + 1)
+	how_to_subtitle_label.text = subtitles[_how_to_page]
+	how_to_subtitle_label.add_theme_color_override("font_color", sub_colors[_how_to_page])
+	how_to_body_label.text = bodies[_how_to_page]
+	if _how_to_page < _guide_textures.size():
+		how_to_image.texture = _guide_textures[_how_to_page]
+
+	var dots: PackedStringArray = PackedStringArray()
+	for i: int in range(5):
+		dots.append("[%d]" % (i + 1) if i == _how_to_page else "·")
+	how_to_dots_label.text = "   ".join(dots)
+	how_to_prev_btn.disabled = (_how_to_page <= 0)
+	how_to_next_btn.disabled = (_how_to_page >= 4)
+	how_to_prev_btn.modulate = Color(0.55, 0.56, 0.64, 0.45) if how_to_prev_btn.disabled else Color.WHITE
+	how_to_next_btn.modulate = Color(0.55, 0.56, 0.64, 0.45) if how_to_next_btn.disabled else Color.WHITE
 
 
 func _open_settings() -> void:
@@ -1482,7 +1569,7 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 			_maybe_spawn_artifact()
 	else:
 		if not picked_artifact and not killed_phantom:
-			_sfx.play_move()
+			_sfx.play_move(_current_piece)
 		if killed_phantom and not is_queen_free_move:
 			_moves_since_last_coin = maxi(_moves_since_last_coin - 1, 0)
 		elif not is_queen_free_move:
@@ -1969,6 +2056,7 @@ func _advance_runner_row() -> void:
 		_runner_next_enemy_row = _runner_rows_traveled + 18
 
 	var post_prog: float = clampf(_runner_scroll_accum / maxf(RunnerDirector.get_row_interval(_runner_rows_traveled), 0.05), 0.0, 1.0)
+	_sfx.set_battle_intensity(lerpf(1.0, 1.06, clampf(float(_runner_rows_traveled) / 100.0, 0.0, 1.0)))
 	_sync_phantom_visuals()
 	board_view.set_runner_state(true, _pit_cells, post_prog, _runner_world_scroll, _runner_next_walls, _runner_next_pits)
 	_refresh_state(false)

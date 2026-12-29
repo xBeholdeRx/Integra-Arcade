@@ -507,7 +507,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.03, 0.034, 0.05, 0.76)
+color = Color(0.025, 0.028, 0.042, 0.62)
 
 [node name="Center" type="CenterContainer" parent="MainMenuOverlay"]
 layout_mode = 1
@@ -518,19 +518,19 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Panel" type="PanelContainer" parent="MainMenuOverlay/Center"]
-custom_minimum_size = Vector2(430, 0)
+custom_minimum_size = Vector2(444, 0)
 layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="MainMenuOverlay/Center/Panel"]
 layout_mode = 2
-theme_override_constants/margin_left = 24
-theme_override_constants/margin_top = 14
-theme_override_constants/margin_right = 24
-theme_override_constants/margin_bottom = 14
+theme_override_constants/margin_left = 22
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 22
+theme_override_constants/margin_bottom = 12
 
 [node name="VBox" type="VBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 9
+theme_override_constants/separation = 7
 
 [node name="CrestRow" type="HBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
@@ -562,21 +562,26 @@ stretch_mode = 5
 
 [node name="MenuTitle" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
-theme_override_font_sizes/font_size = 30
+theme_override_colors/font_color = Color(0.96, 0.82, 0.34, 1)
+theme_override_font_sizes/font_size = 28
 text = "INTEGRA"
 horizontal_alignment = 1
 
 [node name="MenuSubtitle" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.76, 0.73, 0.86, 1)
-theme_override_font_sizes/font_size = 12
-text = "Мрачные шахматы на выживание"
+theme_override_colors/font_color = Color(0.72, 0.75, 0.84, 1)
+theme_override_font_sizes/font_size = 11
+text = "Подземные шахматы на выживание"
 horizontal_alignment = 1
+
+[node name="MenuDivider" type="ColorRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 2)
+layout_mode = 2
+color = Color(0.32, 0.36, 0.45, 0.85)
 
 [node name="MenuBestLabel" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.82, 0.45, 1)
+theme_override_colors/font_color = Color(0.95, 0.82, 0.42, 1)
 theme_override_font_sizes/font_size = 12
 text = "Лучший рекорд: 0"
 horizontal_alignment = 1
@@ -750,123 +755,75 @@ layout_mode = 2
 [node name="Margin" type="MarginContainer" parent="HowToPlayOverlay/Center/Panel"]
 layout_mode = 2
 theme_override_constants/margin_left = 18
-theme_override_constants/margin_top = 16
+theme_override_constants/margin_top = 12
 theme_override_constants/margin_right = 18
-theme_override_constants/margin_bottom = 16
+theme_override_constants/margin_bottom = 12
 
 [node name="VBox" type="VBoxContainer" parent="HowToPlayOverlay/Center/Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 7
 
 [node name="HowToTitle" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.82, 0.3, 1)
-theme_override_font_sizes/font_size = 18
-text = "КАК ИГРАТЬ"
+theme_override_colors/font_color = Color(0.96, 0.82, 0.34, 1)
+theme_override_font_sizes/font_size = 15
+text = "КАК ИГРАТЬ • 1 / 5"
 horizontal_alignment = 1
 
-[node name="IconRow" type="HBoxContainer" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
+[node name="HowToPageSubtitle" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 16
-alignment = 1
+theme_override_colors/font_color = Color(0.55, 0.86, 1, 1)
+theme_override_font_sizes/font_size = 12
+text = "ФИГУРЫ И ПРЕВРАЩЕНИЯ"
+horizontal_alignment = 1
 
-[node name="RookBox" type="HBoxContainer" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow"]
+[node name="ImageCenter" type="CenterContainer" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 6
 
-[node name="Icon" type="TextureRect" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/RookBox"]
-custom_minimum_size = Vector2(28, 28)
+[node name="HowToImage" type="TextureRect" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/ImageCenter"]
+custom_minimum_size = Vector2(256, 112)
 layout_mode = 2
-texture = ExtResource("4_rook")
 expand_mode = 1
 stretch_mode = 5
 
-[node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/RookBox"]
+[node name="HowToBodyLabel" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 62)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.24, 0.72, 1, 1)
-theme_override_font_sizes/font_size = 10
-text = "Ладья (+)
-прямые"
-
-[node name="BishopBox" type="HBoxContainer" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="Icon" type="TextureRect" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/BishopBox"]
-custom_minimum_size = Vector2(28, 28)
-layout_mode = 2
-texture = ExtResource("5_bishop")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/BishopBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.28, 0.9, 0.5, 1)
-theme_override_font_sizes/font_size = 10
-text = "Слон (×)
-диагонали"
-
-[node name="KnightBox" type="HBoxContainer" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="Icon" type="TextureRect" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/KnightBox"]
-custom_minimum_size = Vector2(28, 28)
-layout_mode = 2
-texture = ExtResource("6_knight")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/KnightBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.84, 0.42, 1, 1)
-theme_override_font_sizes/font_size = 10
-text = "Конь (Г)
-через стены"
-
-[node name="WallBox" type="HBoxContainer" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="Icon" type="TextureRect" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/WallBox"]
-custom_minimum_size = Vector2(28, 28)
-layout_mode = 2
-texture = ExtResource("7_wall")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="Label" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/IconRow/WallBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.75, 0.72, 0.85, 1)
-theme_override_font_sizes/font_size = 10
-text = "Стена
-преграда"
-
-[node name="Rule1" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "1. Монету забирает ТОЛЬКО её фигура (по цвету и значку)."
+theme_override_colors/font_color = Color(0.92, 0.91, 0.88, 1)
+theme_override_font_sizes/font_size = 11
+text = "Описание правил страницы."
+horizontal_alignment = 1
+vertical_alignment = 1
 autowrap_mode = 3
 
-[node name="Rule2" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
+[node name="NavRow" type="HBoxContainer" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "2. На сбор монеты даётся 5 ходов. Бери за 1-3 хода ради комбо: x2=+15, x3=+20, x4+=+30 (на 4-м ходе сброс)."
-autowrap_mode = 3
+theme_override_constants/separation = 10
 
-[node name="Rule3" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
+[node name="HowToPrevBtn" type="Button" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/NavRow"]
+custom_minimum_size = Vector2(110, 28)
 layout_mode = 2
+focus_mode = 0
 theme_override_font_sizes/font_size = 12
-text = "3. Атаки (2.2с→1.5с): удары + Эхо (100+), Призраки — сруби их! (150+, Пешка→Ферзь 0.8с!), волны (250+)."
-autowrap_mode = 3
+text = "◄ Назад"
 
-[node name="Rule4" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
+[node name="HowToDotsLabel" type="Label" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/NavRow"]
 layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.82, 0.42, 1)
 theme_override_font_sizes/font_size = 12
-text = "4. На 250 / 750 / 1500 арена растёт! Лови руны (Щит, Часы, Ферзь, Телепорт) или попробуй БЛИЦ, ЗАБЕГ и ДУЭЛЬ!"
-autowrap_mode = 3
+text = "●  ○  ○  ○  ○"
+horizontal_alignment = 1
+
+[node name="HowToNextBtn" type="Button" parent="HowToPlayOverlay/Center/Panel/Margin/VBox/NavRow"]
+custom_minimum_size = Vector2(110, 28)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 12
+text = "Далее ►"
 
 [node name="HowToBackButton" type="Button" parent="HowToPlayOverlay/Center/Panel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 12

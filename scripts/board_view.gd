@@ -198,7 +198,12 @@ func _load_assets() -> void:
 	_tex_enemies[PhantomEnemy.EnemyType.PAWN] = load("res://assets/sprites/enemy_pawn.png") as Texture2D
 	_tex_enemies[PhantomEnemy.EnemyType.QUEEN] = load("res://assets/sprites/enemy_queen.png") as Texture2D
 
-	if ResourceLoader.exists("res://assets/fonts/Philosopher-Bold.ttf"):
+	if ResourceLoader.exists("res://assets/fonts/PixelifySans.ttf"):
+		var fv: FontVariation = FontVariation.new()
+		fv.base_font = load("res://assets/fonts/PixelifySans.ttf") as Font
+		fv.variation_opentype = {2003265652: 650}
+		_pixel_font = fv
+	elif ResourceLoader.exists("res://assets/fonts/Philosopher-Bold.ttf"):
 		_pixel_font = load("res://assets/fonts/Philosopher-Bold.ttf") as Font
 	elif ResourceLoader.exists("res://assets/fonts/PressStart2P-Regular.ttf"):
 		_pixel_font = load("res://assets/fonts/PressStart2P-Regular.ttf") as Font
