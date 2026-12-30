@@ -4,11 +4,11 @@ extends RefCounted
 ## Централизованная локализация Integra Arcade (Русский / English).
 ## Переключение языка обновляет весь интерфейс мгновенно без перезапуска.
 
-static var lang: String = "ru"
+static var lang: String = "en"
 
 
 static func set_language(code: String) -> void:
-	lang = "en" if code == "en" else "ru"
+	lang = "ru" if code == "ru" else "en"
 
 
 static func is_en() -> bool:

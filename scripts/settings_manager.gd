@@ -15,7 +15,7 @@ var sfx_muted: bool = false
 var screen_shake: bool = true
 var vibration: bool = true
 var fullscreen: bool = false
-var language: String = "ru"
+var language: String = "en"
 
 var key_rook: int = KEY_1
 var key_bishop: int = KEY_2
@@ -36,9 +36,6 @@ var daily_streak: int = 0
 
 
 static func detect_default_language() -> String:
-	var sys_lang: String = OS.get_locale_language().to_lower()
-	if sys_lang == "ru" or sys_lang == "be" or sys_lang == "uk" or sys_lang == "kk":
-		return "ru"
 	return "en"
 
 
@@ -559,7 +556,7 @@ func reset_settings_to_defaults() -> void:
 	screen_shake = true
 	vibration = true
 	fullscreen = false
-	language = "ru"
+	language = "en"
 	Loc.set_language(language)
 	key_rook = KEY_1
 	key_bishop = KEY_2
