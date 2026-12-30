@@ -1757,7 +1757,7 @@ func _populate_leaderboard_ui() -> void:
 
 func _load_guide_pages() -> void:
 	_guide_textures.clear()
-	for i: int in range(1, 6):
+	for i: int in range(1, 7):
 		var path: String = "res://assets/ui/guide_page_%d.png" % i
 		if ResourceLoader.exists(path):
 			_guide_textures.append(load(path) as Texture2D)
@@ -1780,7 +1780,7 @@ func _close_how_to() -> void:
 
 
 func _step_how_to_page(delta_page: int) -> void:
-	var next_page: int = clampi(_how_to_page + delta_page, 0, 4)
+	var next_page: int = clampi(_how_to_page + delta_page, 0, 5)
 	if next_page == _how_to_page:
 		return
 	_how_to_page = next_page
@@ -1792,22 +1792,25 @@ func _update_how_to_page() -> void:
 	var subtitles_ru: Array[String] = [
 		"ФИГУРЫ И ПРЕВРАЩЕНИЯ",
 		"МОНЕТЫ, ХОДЫ И КОМБО",
-		"ЛОВУШКИ, ЭХО И ВОЛНЫ",
-		"ЧЁРНЫЕ ВРАГИ И РУНЫ",
-		"РЕЖИМЫ ИГРЫ",
+		"ЛОВУШКИ, ВОЛНЫ И ЭХО",
+		"ЧЁРНЫЕ ВРАГИ И БОСС",
+		"РУННЫЕ АРТЕФАКТЫ",
+		"РЕЖИМЫ ИГРЫ И ТРОФЕИ",
 	]
 	var subtitles_en: Array[String] = [
 		"PIECES & SHAPESHIFTING",
 		"COINS, MOVES & COMBOS",
-		"TRAPS, ECHO & WAVES",
-		"BLACK ENEMIES & RUNES",
-		"GAME MODES",
+		"TRAPS, WAVES & ECHO",
+		"BLACK ENEMIES & BOSS",
+		"RUNIC ARTIFACTS",
+		"GAME MODES & TROPHIES",
 	]
 	var sub_colors: Array[Color] = [
 		Color(0.42, 0.84, 1.0, 1.0),
 		Color(0.98, 0.82, 0.34, 1.0),
 		Color(1.0, 0.44, 0.34, 1.0),
-		Color(0.84, 0.52, 1.0, 1.0),
+		Color(1.0, 0.34, 0.54, 1.0),
+		Color(0.76, 0.52, 1.0, 1.0),
 		Color(0.36, 0.92, 0.64, 1.0),
 	]
 	var k_r: String = SettingsManager.get_key_label(_settings.key_rook)
@@ -1820,8 +1823,9 @@ func _update_how_to_page() -> void:
 			"You play as the WHITE piece and can shapeshift freely:\nRook (+) moves straight, Bishop (×) moves diagonally,\nKnight (L) leaps over stone walls & pits! " + ctrl_en,
 			"At most 2 coins appear at once — collect each with its MATCHING piece!\nYou have 5 moves per coin (7 in Runner). Collect within 1–3 moves\nto build combos: x2 = +15, x3 = +20, x4+ = +30 (resets on move 4).",
 			"Red runes strike in 2.2s (speeding up to 1.5s). At 250+ pts Flame Waves\nroll tile-by-tile, at 400+ Echo Strikes (II) hit adjacent tiles 0.65s later,\nand at 250 / 750 / 1500 the arena grows up to 10×10!",
-			"Capture a BLACK enemy (550+ pts) for +25/+40 pts and +2 moves! Every 1000 pts\nthe 3-HP BLACK KING boss appears (0.65s + 8s enhanced Rook/Bishop/Knight strike).\nRunes: Shield, Hourglass (-25%), Queen (5s), Teleport, & Duel Fire Rune (1.2x)!",
-			"Classic — expanding 7×7 → 10×10. Blitz — max speed. Runner — endless road.\nWi-Fi Duel — shared runes (1 for both!), enemy ping-pong & x4+ curses!\nComplete 5 Achievements to unlock custom White Piece skins!",
+			"From 550+ pts BLACK enemies spawn — capture them for +25/+40 pts & +2 moves!\nA Pawn reaching the top becomes a Queen (0.8s). Every 1000 pts the 3-HP BLACK KING\nboss enters (0.65s steps + 8s enhanced Rook/Bishop/Knight strike + 1s open window)!",
+			"Shield — blocks 1 fatal hit, cliff fall, or 0 moves. Hourglass — -25% hazard speed (10s).\nQueen's Crown — become Queen for 5s (any coin, free moves). Teleport — freeze time,\npick any tile + -25% slow (1s). Fire Rune (Duel) — 1.2x rival hazard speed (10s)!",
+			"Classic (7×7→10×10), Blitz (max 1.5s speed), Runner (endless climbing road).\nWi-Fi Duel: shared runes (1 for both!), enemy ping-pong & x4+ curses!\nComplete 5 Achievements to unlock custom White Piece skins with unique FX!",
 		]
 	else:
 		var ctrl_ru: String = "Переключай фигуры кнопками справа." if _is_mobile else "Смена фигур: %s / %s / %s или кнопки справа." % [k_r, k_b, k_k]
@@ -1829,12 +1833,13 @@ func _update_how_to_page() -> void:
 			"Ты играешь за БЕЛУЮ фигуру и можешь свободно превращаться:\nЛадья (+) бьёт по прямым, Слон (×) — по диагоналям,\nКонь (Г) перепрыгивает каменные стены и ямы! " + ctrl_ru,
 			"На поле всегда не больше 2 монет — бери монету ТОЛЬКО её фигурой!\nНа сбор даётся 5 ходов (7 в «Забеге»). Успеешь за 1–3 хода —\nкопишь комбо: x2 = +15, x3 = +20, x4+ = +30 (на 4-м ходе сброс).",
 			"Красные руны бьют через 2.2с (ускоряясь до 1.5с). С 250+ очков идут\nОгненные волны (по 1 клетке), с 400+ — Эхо-удары (II через 0.65с рядом),\nа на 250 / 750 / 1500 арена растёт вплоть до 10×10!",
-			"Сруби ЧЁРНОГО врага (с 550+ очк.) за +25/+40 очк. и +2 хода! Каждые 1000 очк.\nвыходит босс ЧЁРНЫЙ КОРОЛЬ (3 HP, 0.65с + усиленный удар раз в 8с).\nРуны: Щит, Часы (-25%), Ферзь (5с), Телепорт и Руна Огня в Дуэли (1.2x)!",
-			"Классика (7×7→10×10), Блиц (макс. скорость), Забег (бесконечная дорога).\nДуэль Wi-Fi: общие руны (1 на двоих!), пинг-понг врага и проклятия x4+!\nВыполняй 5 достижений, чтобы открыть новые облики белых фигур!",
+			"С 550+ очк. выходят ЧЁРНЫЕ враги — сруби их за +25/+40 очк. и +2 хода!\nПешка у верхнего края станет Ферзём (0.8с). Каждые 1000 очк. выходит ЧЁРНЫЙ КОРОЛЬ\n(3 HP, шаг 0.65с, раз в 8с усиленный удар с волной и 1с передышки для атаки)!",
+			"Щит — спасает 1 раз от удара, врага, обрыва или 0 ходов. Часы — замедление -25% (10с).\nКорона — форма Ферзя на 5с (любые монеты, не тратит ходы). Телепорт — пауза времени,\nпрыжок в любую клетку + -25% (1с). Руна Огня (Дуэль) — ускоряет атаки врага в 1.2x (10с)!",
+			"Классика (7×7→10×10), Блиц (макс. скорость 1.5с), Забег (бесконечная дорога).\nДуэль Wi-Fi: общие руны (1 на двоих!), пинг-понг врага и проклятия x4+!\nВыполняй 5 достижений, чтобы открыть облики фигур с уникальными эффектами!",
 		]
 
 	var subs: Array[String] = subtitles_en if Loc.is_en() else subtitles_ru
-	how_to_title_label.text = Loc.tr_pair("КАК ИГРАТЬ  •  %d / 5", "HOW TO PLAY  •  %d / 5") % (_how_to_page + 1)
+	how_to_title_label.text = Loc.tr_pair("КАК ИГРАТЬ  •  %d / 6", "HOW TO PLAY  •  %d / 6") % (_how_to_page + 1)
 	how_to_subtitle_label.text = subs[_how_to_page]
 	how_to_subtitle_label.add_theme_color_override("font_color", sub_colors[_how_to_page])
 	how_to_body_label.text = bodies[_how_to_page]
@@ -1842,11 +1847,11 @@ func _update_how_to_page() -> void:
 		how_to_image.texture = _guide_textures[_how_to_page]
 
 	var dots: PackedStringArray = PackedStringArray()
-	for i: int in range(5):
+	for i: int in range(6):
 		dots.append("[%d]" % (i + 1) if i == _how_to_page else "·")
 	how_to_dots_label.text = "   ".join(dots)
 	how_to_prev_btn.disabled = (_how_to_page <= 0)
-	how_to_next_btn.disabled = (_how_to_page >= 4)
+	how_to_next_btn.disabled = (_how_to_page >= 5)
 	how_to_prev_btn.modulate = Color(0.55, 0.56, 0.64, 0.45) if how_to_prev_btn.disabled else Color.WHITE
 	how_to_next_btn.modulate = Color(0.55, 0.56, 0.64, 0.45) if how_to_next_btn.disabled else Color.WHITE
 
