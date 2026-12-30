@@ -29,26 +29,119 @@ var equipped_board_theme: String = "dungeon"
 var max_runner_meters: int = 0
 var max_combo_ever: int = 0
 var duel_big_wins: int = 0
+var daily_last_date: String = ""
+var daily_best_date: String = ""
+var daily_best_score: int = 0
+var daily_streak: int = 0
+
+
+static func detect_default_language() -> String:
+	var sys_lang: String = OS.get_locale_language().to_lower()
+	if sys_lang == "ru" or sys_lang == "be" or sys_lang == "uk" or sys_lang == "kk":
+		return "ru"
+	return "en"
+
+
+static func get_today_date_str() -> String:
+	var d: Dictionary = Time.get_date_dict_from_system()
+	return "%04d-%02d-%02d" % [int(d.get("year", 2026)), int(d.get("month", 1)), int(d.get("day", 1))]
+
+
+static func get_today_short_label() -> String:
+	var d: Dictionary = Time.get_date_dict_from_system()
+	var day: int = int(d.get("day", 1))
+	var month: int = int(d.get("month", 1))
+	return ("%02d/%02d" % [month, day]) if Loc.is_en() else ("%02d.%02d" % [day, month])
+
+
+static func get_today_seed() -> int:
+	var date_str: String = get_today_date_str()
+	var h: int = 216613626
+	for i: int in range(date_str.length()):
+		h = int(((h ^ date_str.unicode_at(i)) * 16777619) & 0x7fffffff)
+	return maxi(h, 1)
+
+
+static func _date_to_days(date_str: String) -> int:
+	var parts: PackedStringArray = date_str.split("-")
+	if parts.size() != 3:
+		return -1
+	var y: int = int(parts[0])
+	var m: int = int(parts[1])
+	var d: int = int(parts[2])
+	# Civil-to-days (Howard Hinnant algorithm) — exact leap-year calendar day index
+	if m <= 2:
+		y -= 1
+	var era: int = (y if y >= 0 else y - 399) / 400
+	var yoe: int = y - era * 400
+	var doy: int = (153 * (m + (-3 if m > 2 else 9)) + 2) / 5 + d - 1
+	var doe: int = yoe * 365 + yoe / 4 - yoe / 100 + doy
+	return era * 146097 + doe
+
+
+func get_today_best_score() -> int:
+	if daily_best_date != get_today_date_str():
+		return 0
+	return daily_best_score
+
+
+func get_active_daily_streak() -> int:
+	if daily_last_date.is_empty():
+		return 0
+	var diff: int = _date_to_days(get_today_date_str()) - _date_to_days(daily_last_date)
+	if diff == 0 or diff == 1:
+		return daily_streak
+	return 0
+
+
+func record_daily_run(score: int) -> bool:
+	var today: String = get_today_date_str()
+	var is_new_daily_best: bool = false
+	if daily_best_date != today:
+		daily_best_date = today
+		daily_best_score = 0
+
+	if daily_last_date != today:
+		var diff: int = _date_to_days(today) - _date_to_days(daily_last_date)
+		if diff == 1 and daily_streak > 0:
+			daily_streak += 1
+		else:
+			daily_streak = 1
+		daily_last_date = today
+
+	if score > daily_best_score:
+		daily_best_score = score
+		is_new_daily_best = true
+
+	save_all()
+	return is_new_daily_best
 
 
 func load_all() -> void:
 	var config: ConfigFile = ConfigFile.new()
 	if config.load(SAVE_PATH) != OK:
+		language = detect_default_language()
+		Loc.set_language(language)
 		return
 
 	best_score = int(config.get_value("progress", "best_score", 0))
 	max_runner_meters = int(config.get_value("progress", "max_runner_meters", 0))
 	max_combo_ever = int(config.get_value("progress", "max_combo_ever", 0))
 	duel_big_wins = int(config.get_value("progress", "duel_big_wins", 0))
+	daily_last_date = String(config.get_value("daily", "last_date", ""))
+	daily_best_date = String(config.get_value("daily", "best_date", ""))
+	daily_best_score = int(config.get_value("daily", "best_score", 0))
+	daily_streak = int(config.get_value("daily", "streak", 0))
 	sfx_volume = clampf(float(config.get_value("audio", "sfx_volume", 0.8)), 0.0, 1.0)
 	music_volume = clampf(float(config.get_value("audio", "music_volume", 0.55)), 0.0, 1.0)
 	sfx_muted = bool(config.get_value("audio", "sfx_muted", false))
 	screen_shake = bool(config.get_value("video", "screen_shake", true))
 	vibration = bool(config.get_value("video", "vibration", true))
 	fullscreen = bool(config.get_value("video", "fullscreen", false))
-	language = String(config.get_value("general", "language", "ru"))
+	var default_lang: String = detect_default_language()
+	language = String(config.get_value("general", "language", default_lang))
 	if language != "ru" and language != "en":
-		language = "ru"
+		language = default_lang
 	Loc.set_language(language)
 
 	key_rook = int(config.get_value("controls", "key_rook", KEY_1))
@@ -82,6 +175,10 @@ func save_all() -> void:
 	config.set_value("progress", "max_runner_meters", max_runner_meters)
 	config.set_value("progress", "max_combo_ever", max_combo_ever)
 	config.set_value("progress", "duel_big_wins", duel_big_wins)
+	config.set_value("daily", "last_date", daily_last_date)
+	config.set_value("daily", "best_date", daily_best_date)
+	config.set_value("daily", "best_score", daily_best_score)
+	config.set_value("daily", "streak", daily_streak)
 	config.set_value("audio", "sfx_volume", sfx_volume)
 	config.set_value("audio", "music_volume", music_volume)
 	config.set_value("audio", "sfx_muted", sfx_muted)

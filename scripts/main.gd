@@ -130,6 +130,8 @@ enum HazardPhase {
 @onready var menu_blitz_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow/MenuBlitzButton
 @onready var menu_runner_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow2/MenuRunnerButton
 @onready var menu_duel_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow2/MenuDuelButton
+@onready var menu_daily_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuDailyButton
+@onready var menu_lang_button: Button = $MainMenuOverlay/MenuLangBtn
 @onready var menu_records_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuRecordsButton
 @onready var menu_achievements_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuAchievementsButton
 @onready var menu_how_to_button: Button = $MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow/MenuHowToButton
@@ -207,6 +209,7 @@ var _rebinding_action: String = ""
 
 var _is_blitz: bool = false
 var _is_runner: bool = false
+var _is_daily: bool = false
 var _is_duel: bool = false
 var _selected_duel_mode: String = DuelClient.MODE_CLASSIC
 var _selected_duel_curses: bool = true
@@ -374,14 +377,16 @@ func _connect_signals() -> void:
 	duel_knight_btn.pressed.connect(func() -> void: _switch_piece(ChessRules.PieceType.KNIGHT))
 	duel_leave_btn.pressed.connect(_enter_main_menu)
 
-	play_again_button.pressed.connect(func() -> void: _start_new_run(_is_blitz, _is_runner))
+	play_again_button.pressed.connect(func() -> void: _start_new_run(_is_blitz, _is_runner, _is_daily))
 	game_over_menu_button.pressed.connect(_enter_main_menu)
 	duel_rematch_button.pressed.connect(_on_duel_rematch_pressed)
 	duel_menu_button.pressed.connect(_enter_main_menu)
 
-	menu_play_button.pressed.connect(func() -> void: _start_new_run(false, false))
-	menu_blitz_button.pressed.connect(func() -> void: _start_new_run(true, false))
-	menu_runner_button.pressed.connect(func() -> void: _start_new_run(false, true))
+	menu_play_button.pressed.connect(func() -> void: _start_new_run(false, false, false))
+	menu_blitz_button.pressed.connect(func() -> void: _start_new_run(true, false, false))
+	menu_runner_button.pressed.connect(func() -> void: _start_new_run(false, true, false))
+	menu_daily_button.pressed.connect(func() -> void: _start_new_run(false, false, true))
+	menu_lang_button.pressed.connect(_on_language_toggled)
 	menu_duel_button.pressed.connect(_open_duel_lobby)
 	menu_records_button.pressed.connect(_open_records)
 	menu_achievements_button.pressed.connect(_open_achievements)
@@ -678,7 +683,7 @@ func _input(event: InputEvent) -> void:
 			_update_main_menu_ui()
 		return
 
-	if key_event.keycode == KEY_ESCAPE:
+	if key_event.keycode == KEY_ESCAPE or (key_event.keycode == KEY_P and not _is_modal_open() and not _is_duel and (_app_state == AppState.PLAYING or _app_state == AppState.PAUSED)):
 		get_viewport().set_input_as_handled()
 		if _restart_confirm_open:
 			_close_restart_confirm()
@@ -709,9 +714,9 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if _app_state == AppState.GAME_OVER:
-		if not _is_duel and key_event.keycode == _settings.key_restart:
+		if not _is_duel and (key_event.keycode == _settings.key_restart or key_event.keycode == KEY_SPACE or key_event.keycode == KEY_ENTER or key_event.keycode == KEY_KP_ENTER):
 			get_viewport().set_input_as_handled()
-			_start_new_run(_is_blitz, _is_runner)
+			_start_new_run(_is_blitz, _is_runner, _is_daily)
 		return
 
 	if _app_state != AppState.PLAYING:
@@ -747,6 +752,7 @@ func _enter_main_menu() -> void:
 	_duel.disconnect_from_server()
 	_is_duel = false
 	_is_runner = false
+	_is_daily = false
 	_pit_cells.clear()
 	board_view.set_runner_state(false, [], 0.0)
 	opponent_board_view.set_runner_state(false, [], 0.0)
@@ -770,9 +776,10 @@ func _enter_main_menu() -> void:
 	_refresh_state(false)
 
 
-func _start_new_run(blitz: bool, runner: bool = false) -> void:
+func _start_new_run(blitz: bool, runner: bool = false, daily: bool = false) -> void:
 	_duel.disconnect_from_server()
 	_is_duel = false
+	_is_daily = daily and (not blitz) and (not runner)
 	_duel_opponent_connected = false
 	_sfx.play_ui_click()
 	_settings_open = false
@@ -784,7 +791,8 @@ func _start_new_run(blitz: bool, runner: bool = false) -> void:
 	_rebinding_action = ""
 	_app_state = AppState.PLAYING
 	_apply_singleplayer_layout()
-	_prepare_board_for_new_run(blitz, -1, runner)
+	var run_seed: int = SettingsManager.get_today_seed() if _is_daily else -1
+	_prepare_board_for_new_run(blitz, run_seed, runner)
 	_sfx.set_battle_intensity(1.04 if _is_blitz else 1.0)
 	_sfx.set_music_mode("fast" if (_is_blitz or _is_runner) else "classic")
 	_update_atmosphere()
@@ -900,6 +908,12 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 				Loc.tr_pair("РЕЖИМ БЛИЦ!", "BLITZ MODE!"),
 				Loc.tr_pair("Макс. скорость атак!", "Max attack speed!")
 			)
+		elif _is_daily:
+			var d_lbl: String = SettingsManager.get_today_short_label()
+			board_view.show_arena_banner(
+				Loc.tr_pair("ЗАБЕГ ДНЯ %s!", "DAILY RUN %s!") % d_lbl,
+				Loc.tr_pair("Единая доска для всех сегодня!", "Same seeded dungeon for everyone today!")
+			)
 
 
 # ==================== ЛОКАЛЬНАЯ ДУЭЛЬ ПО WI-FI / ТОЧКЕ ДОСТУПА ====================
@@ -950,8 +964,8 @@ func _open_duel_lobby() -> void:
 		create_room_btn.disabled = true
 		join_room_btn.disabled = true
 		duel_lobby_status.text = Loc.tr_pair(
-			"Локальная дуэль по Wi-Fi работает в Android-приложении и на Windows-ПК.",
-			"Local Wi-Fi Duel works in the Android app and on Windows PC."
+			"Локальная дуэль по Wi-Fi доступна в Windows и Android сборках ниже на itch.io.\nВ браузере доступны Классика, Блиц, Забег и Забег дня!",
+			"Local Wi-Fi Duel is available in the Windows & Android downloads below on itch.io.\nClassic, Blitz, Runner & Daily Run work right here in your browser!"
 		)
 	else:
 		create_room_btn.disabled = false
@@ -1957,7 +1971,7 @@ func _update_how_to_page() -> void:
 			"Red runes strike in 2.2s (speeding up to 1.5s). At 250+ pts Flame Waves\nroll tile-by-tile, at 400+ Echo Strikes (II) hit adjacent tiles 0.65s later,\nand at 250 / 750 / 1500 the arena grows up to 10×10!",
 			"From 550+ pts BLACK enemies spawn — capture them for +25/+40 pts & +2 moves!\nA Pawn reaching the top becomes a Queen (0.8s). Every 1000 pts the 3-HP BLACK KING\nboss enters (0.65s steps + 8s enhanced Rook/Bishop/Knight strike + 1s open window)!",
 			"Shield — blocks 1 fatal hit, cliff fall, or 0 moves. Hourglass — -25% hazard speed (10s).\nQueen's Crown — become Queen for 5s (any coin, free moves). Teleport — freeze time,\npick any tile + -25% slow (1s). Fire Rune (Duel) — 1.2x rival hazard speed (10s)!",
-			"Classic (7×7→10×10), Blitz (max 1.5s speed), Runner (endless climbing road).\nWi-Fi Duel: shared runes (1 for both!), enemy ping-pong & x4+ curses!\nComplete 5 Achievements to unlock custom White Piece skins with unique FX!",
+			"Classic (7×7→10×10), Blitz (max 1.5s speed), Runner (endless climbing road) & Daily Run!\nWi-Fi Duel (PC/APK): shared runes (1 for both!), enemy ping-pong & x4+ curses!\nComplete 10 Trophies to unlock 5 White Piece skins & 5 custom Board Themes!",
 		]
 	else:
 		var ctrl_ru: String = "Переключай фигуры кнопками справа." if _is_mobile else "Смена фигур: %s / %s / %s или кнопки справа." % [k_r, k_b, k_k]
@@ -1967,7 +1981,7 @@ func _update_how_to_page() -> void:
 			"Красные руны бьют через 2.2с (ускоряясь до 1.5с). С 250+ очков идут\nОгненные волны (по 1 клетке), с 400+ — Эхо-удары (II через 0.65с рядом),\nа на 250 / 750 / 1500 арена растёт вплоть до 10×10!",
 			"С 550+ очк. выходят ЧЁРНЫЕ враги — сруби их за +25/+40 очк. и +2 хода!\nПешка у верхнего края станет Ферзём (0.8с). Каждые 1000 очк. выходит ЧЁРНЫЙ КОРОЛЬ\n(3 HP, шаг 0.65с, раз в 8с усиленный удар с волной и 1с передышки для атаки)!",
 			"Щит — спасает 1 раз от удара, врага, обрыва или 0 ходов. Часы — замедление -25% (10с).\nКорона — форма Ферзя на 5с (любые монеты, не тратит ходы). Телепорт — пауза времени,\nпрыжок в любую клетку + -25% (1с). Руна Огня (Дуэль) — ускоряет атаки врага в 1.2x (10с)!",
-			"Классика (7×7→10×10), Блиц (макс. скорость 1.5с), Забег (бесконечная дорога).\nДуэль Wi-Fi: общие руны (1 на двоих!), пинг-понг врага и проклятия x4+!\nВыполняй 5 достижений, чтобы открыть облики фигур с уникальными эффектами!",
+			"Классика (7×7→10×10), Блиц (макс. скорость 1.5с), Забег (дорога вверх) и Забег дня!\nДуэль Wi-Fi (PC/APK): общие руны (1 на двоих!), пинг-понг врага и проклятия x4+!\nВыполняй 10 трофеев, чтобы открыть 5 обликов фигур и 5 уникальных тем доски!",
 		]
 
 	var subs: Array[String] = subtitles_en if Loc.is_en() else subtitles_ru
@@ -2025,7 +2039,7 @@ func _close_restart_confirm() -> void:
 
 func _confirm_restart_run() -> void:
 	_restart_confirm_open = false
-	_start_new_run(_is_blitz, _is_runner)
+	_start_new_run(_is_blitz, _is_runner, _is_daily)
 
 
 func _update_overlays() -> void:
@@ -2056,10 +2070,14 @@ func _apply_localization() -> void:
 
 	# Главное меню
 	($MainMenuOverlay/Center/Panel/Margin/VBox/MenuSubtitle as Label).text = "Dark Dungeon Survival Chess" if en else "Подземные шахматы на выживание"
+	menu_lang_button.text = "EN" if en else "RU"
 	menu_play_button.text = "Classic" if en else "Классика"
 	menu_blitz_button.text = "Blitz" if en else "Блиц"
 	menu_runner_button.text = "Runner" if en else "Забег"
-	menu_duel_button.text = "Wi-Fi Duel" if en else "Дуэль (Wi-Fi)"
+	if OS.has_feature("web"):
+		menu_duel_button.text = "Duel (PC/APK)" if en else "Дуэль (PC/APK)"
+	else:
+		menu_duel_button.text = "Wi-Fi Duel" if en else "Дуэль (Wi-Fi)"
 	menu_records_button.text = "Records" if en else "Рекорды"
 	menu_achievements_button.text = "Trophies" if en else "Трофеи"
 	menu_how_to_button.text = "Guide" if en else "Правила"
@@ -2150,6 +2168,19 @@ func _apply_localization() -> void:
 
 func _update_main_menu_ui() -> void:
 	menu_best_label.text = Loc.tr_pair("Лучший рекорд: %d", "Best Score: %d") % _settings.best_score
+	var d_short: String = SettingsManager.get_today_short_label()
+	var d_best: int = _settings.get_today_best_score()
+	var d_streak: int = _settings.get_active_daily_streak()
+	if Loc.is_en():
+		if d_streak > 0:
+			menu_daily_button.text = "Daily Run (%s) • Best: %d • Streak: %dd" % [d_short, d_best, d_streak]
+		else:
+			menu_daily_button.text = "Daily Run (%s) • Best: %d" % [d_short, d_best]
+	else:
+		if d_streak > 0:
+			menu_daily_button.text = "Забег дня (%s) • Рекорд: %d • Серия: %dд" % [d_short, d_best, d_streak]
+		else:
+			menu_daily_button.text = "Забег дня (%s) • Рекорд: %d" % [d_short, d_best]
 	if _is_mobile:
 		menu_controls_label.text = Loc.tr_pair(
 			"Тапай по клеткам доски и кнопкам фигур справа",
@@ -2561,6 +2592,47 @@ func _get_points_for_combo(combo_value: int) -> int:
 	return POINTS_BASE
 
 
+func _show_wrong_coin_feedback(required_piece: ChessRules.PieceType) -> void:
+	var req_col: Color = ChessRules.get_piece_color(required_piece).lightened(0.22)
+	var key_str: String = ""
+	if not _is_mobile:
+		match required_piece:
+			ChessRules.PieceType.ROOK:
+				key_str = " [%s]" % SettingsManager.get_key_label(_settings.key_rook)
+			ChessRules.PieceType.BISHOP:
+				key_str = " [%s]" % SettingsManager.get_key_label(_settings.key_bishop)
+			ChessRules.PieceType.KNIGHT:
+				key_str = " [%s]" % SettingsManager.get_key_label(_settings.key_knight)
+	var hint_text: String = ""
+	if Loc.is_en():
+		hint_text = "Need %s%s!" % [ChessRules.get_piece_name(required_piece), key_str]
+	else:
+		var verb: String = "Нужна" if required_piece == ChessRules.PieceType.ROOK else "Нужен"
+		hint_text = "%s %s%s!" % [verb, ChessRules.get_piece_name(required_piece), key_str]
+	board_view.spawn_score_popup(_player_cell, hint_text, req_col)
+	_sfx.play_ui_click()
+	_pulse_required_piece_button(required_piece)
+
+
+func _pulse_required_piece_button(required_piece: ChessRules.PieceType) -> void:
+	var btn: Button = null
+	match required_piece:
+		ChessRules.PieceType.ROOK:
+			btn = duel_rook_btn if _is_duel else rook_button
+		ChessRules.PieceType.BISHOP:
+			btn = duel_bishop_btn if _is_duel else bishop_button
+		ChessRules.PieceType.KNIGHT:
+			btn = duel_knight_btn if _is_duel else knight_button
+	if btn == null or not is_inside_tree():
+		return
+	var flash_col: Color = ChessRules.get_piece_color(required_piece).lightened(0.55)
+	var tw: Tween = create_tween()
+	tw.tween_property(btn, "modulate", flash_col, 0.08)
+	tw.tween_property(btn, "modulate", Color.WHITE, 0.10)
+	tw.tween_property(btn, "modulate", flash_col, 0.08)
+	tw.tween_property(btn, "modulate", Color.WHITE, 0.14)
+
+
 func _try_collect_coin_at_player() -> bool:
 	var coin_index: int = _find_coin_index(_player_cell)
 	if coin_index == -1:
@@ -2569,6 +2641,7 @@ func _try_collect_coin_at_player() -> bool:
 	var coin: CoinData = _coins[coin_index]
 	var is_queen: bool = (_current_piece == ChessRules.PieceType.QUEEN)
 	if not is_queen and coin.target_piece != _current_piece:
+		_show_wrong_coin_feedback(coin.target_piece)
 		return false
 
 	_coins.remove_at(coin_index)
@@ -3682,8 +3755,11 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 	_app_state = AppState.GAME_OVER
 	_sfx.set_low_moves_heartbeat(false)
 	_check_and_save_best_score()
-	var mode_tag: String = "Забег" if _is_runner else ("Блиц" if _is_blitz else "Классика")
+	var new_daily_record: bool = false
+	var mode_tag: String = "Забег" if _is_runner else ("Блиц" if _is_blitz else ("День" if _is_daily else "Классика"))
 	if not _is_duel:
+		if _is_daily:
+			new_daily_record = _settings.record_daily_run(_score)
 		_settings.record_run(_score, mode_tag, _max_combo, _board_size, _coins_collected)
 	_sfx.play_game_over()
 	_vibrate(110)
@@ -3716,7 +3792,13 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 
 	_refresh_state(false)
 	game_over_reason_label.text = reason
-	game_over_score_label.text = Loc.tr_pair("Счёт: %d | Рекорд: %d", "Score: %d | Best: %d") % [_score, _settings.best_score]
+	if _is_daily:
+		game_over_score_label.text = Loc.tr_pair(
+			"Счёт: %d | День: %d | Серия: %dд",
+			"Score: %d | Daily: %d | Streak: %dd"
+		) % [_score, _settings.get_today_best_score(), _settings.get_active_daily_streak()]
+	else:
+		game_over_score_label.text = Loc.tr_pair("Счёт: %d | Рекорд: %d", "Score: %d | Best: %d") % [_score, _settings.best_score]
 	var max_combo_text: String = "x%d" % _max_combo if _max_combo >= 2 else "x1"
 	if _is_runner:
 		game_over_stats_label.text = Loc.tr_pair(
@@ -3741,12 +3823,12 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 			_board_size,
 			_moves_count,
 		]
-	new_record_label.visible = _is_new_record
+	new_record_label.visible = _is_new_record or new_daily_record
 	var near_miss_text: String = _build_near_miss_hint()
 	game_over_near_miss_label.text = near_miss_text
 	game_over_near_miss_label.visible = not near_miss_text.is_empty()
 	play_again_button.text = Loc.tr_pair("Играть снова", "Play Again") if _is_mobile else (
-		Loc.tr_pair("[%s] Играть снова", "[%s] Play Again") % SettingsManager.get_key_label(_settings.key_restart)
+		Loc.tr_pair("[%s / Space] Играть снова", "[%s / Space] Play Again") % SettingsManager.get_key_label(_settings.key_restart)
 	)
 	_update_overlays()
 
@@ -3972,7 +4054,11 @@ func _update_hud() -> void:
 		]
 	else:
 		var next_goal: int = ArenaPatterns.get_next_threshold(_arena_stage)
-		var mode_prefix: String = Loc.tr_pair("БЛИЦ", "BLITZ") if _is_blitz else "INTEGRA"
+		var mode_prefix: String = (
+			Loc.tr_pair("ДЕНЬ %s", "DAILY %s") % SettingsManager.get_today_short_label()
+			if _is_daily
+			else (Loc.tr_pair("БЛИЦ", "BLITZ") if _is_blitz else "INTEGRA")
+		)
 		if next_goal > 0:
 			title_label.text = "%s %dx%d →%d" % [mode_prefix, _board_size, _board_size, next_goal]
 		else:

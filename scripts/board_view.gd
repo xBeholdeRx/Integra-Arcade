@@ -1619,11 +1619,13 @@ func _on_overlay_drawer_draw() -> void:
 		var life_ratio: float = clampf(float(popup["life"]) / float(popup["max_life"]), 0.0, 1.0)
 		var base_color: Color = popup["color"] as Color
 		var text_color: Color = Color(base_color.r, base_color.g, base_color.b, life_ratio)
-		var shadow_color: Color = Color(0.0, 0.0, 0.0, life_ratio * 0.9)
+		var shadow_color: Color = Color(0.0, 0.0, 0.0, life_ratio * 0.92)
 		var pos: Vector2 = popup["pos"] as Vector2
 		var label_text: String = String(popup["text"])
-		ov.draw_string(font, pos + Vector2(-43.0, 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 88.0, popup_font_size, shadow_color)
-		ov.draw_string(font, pos + Vector2(-44.0, 0.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, 88.0, popup_font_size, text_color)
+		var box_w: float = maxf(96.0, font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, popup_font_size).x + 12.0)
+		var draw_x: float = clampf(pos.x - box_w * 0.5, bx - 6.0, bx + bs + 6.0 - box_w)
+		ov.draw_string(font, Vector2(draw_x + 1.0, pos.y + 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, box_w, popup_font_size, shadow_color)
+		ov.draw_string(font, Vector2(draw_x, pos.y), label_text, HORIZONTAL_ALIGNMENT_CENTER, box_w, popup_font_size, text_color)
 
 	# 15. Баннер расширения арены
 	if _banner_time > 0.0:

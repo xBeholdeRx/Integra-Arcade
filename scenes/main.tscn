@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/board_view.gd" id="2_board"]
@@ -17,6 +17,7 @@
 [ext_resource type="Texture2D" path="res://assets/ui/icon_settings.png" id="15_ic_settings"]
 [ext_resource type="Texture2D" path="res://assets/ui/icon_quit.png" id="16_ic_quit"]
 [ext_resource type="Texture2D" path="res://assets/ui/icon_achievements.png" id="17_ic_ach"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_daily.png" id="18_ic_daily"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -540,14 +541,14 @@ layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="MainMenuOverlay/Center/Panel"]
 layout_mode = 2
-theme_override_constants/margin_left = 22
-theme_override_constants/margin_top = 12
-theme_override_constants/margin_right = 22
-theme_override_constants/margin_bottom = 12
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 8
 
 [node name="VBox" type="VBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 7
+theme_override_constants/separation = 5
 
 [node name="CrestRow" type="HBoxContainer" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
@@ -555,7 +556,7 @@ theme_override_constants/separation = 16
 alignment = 1
 
 [node name="LeftStatue" type="TextureRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow"]
-custom_minimum_size = Vector2(32, 32)
+custom_minimum_size = Vector2(30, 30)
 layout_mode = 2
 size_flags_vertical = 8
 texture = ExtResource("4_rook")
@@ -563,14 +564,14 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="CrestIcon" type="TextureRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow"]
-custom_minimum_size = Vector2(48, 48)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
 texture = ExtResource("8_crest")
 expand_mode = 1
 stretch_mode = 5
 
 [node name="RightStatue" type="TextureRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow"]
-custom_minimum_size = Vector2(32, 32)
+custom_minimum_size = Vector2(30, 30)
 layout_mode = 2
 size_flags_vertical = 8
 texture = ExtResource("6_knight")
@@ -580,7 +581,7 @@ stretch_mode = 5
 [node name="MenuTitle" type="Label" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.96, 0.82, 0.34, 1)
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 26
 text = "INTEGRA"
 horizontal_alignment = 1
 
@@ -608,7 +609,7 @@ layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="MenuPlayButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow"]
-custom_minimum_size = Vector2(0, 28)
+custom_minimum_size = Vector2(0, 25)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -617,7 +618,7 @@ text = "Классика"
 icon = ExtResource("9_ic_classic")
 
 [node name="MenuBlitzButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow"]
-custom_minimum_size = Vector2(0, 28)
+custom_minimum_size = Vector2(0, 25)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -631,7 +632,7 @@ layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="MenuRunnerButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow2"]
-custom_minimum_size = Vector2(0, 28)
+custom_minimum_size = Vector2(0, 25)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -641,7 +642,7 @@ text = "Забег"
 icon = ExtResource("11_ic_runner")
 
 [node name="MenuDuelButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/PlayRow2"]
-custom_minimum_size = Vector2(0, 28)
+custom_minimum_size = Vector2(0, 25)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -649,6 +650,15 @@ theme_override_colors/font_color = Color(0.42, 0.86, 1, 1)
 theme_override_font_sizes/font_size = 12
 text = "Дуэль (Wi-Fi)"
 icon = ExtResource("12_ic_duel")
+
+[node name="MenuDailyButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 25)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(1, 0.84, 0.32, 1)
+theme_override_font_sizes/font_size = 11
+text = "Забег дня • Рекорд: 0 • Серия: 0д"
+icon = ExtResource("18_ic_daily")
 
 [node name="MenuDivider2" type="ColorRect" parent="MainMenuOverlay/Center/Panel/Margin/VBox"]
 custom_minimum_size = Vector2(0, 2)
@@ -660,7 +670,7 @@ layout_mode = 2
 theme_override_constants/separation = 6
 
 [node name="MenuRecordsButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow"]
-custom_minimum_size = Vector2(0, 26)
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -670,7 +680,7 @@ text = "Рекорды"
 icon = ExtResource("13_ic_records")
 
 [node name="MenuAchievementsButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow"]
-custom_minimum_size = Vector2(0, 26)
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -680,7 +690,7 @@ text = "Трофеи"
 icon = ExtResource("17_ic_ach")
 
 [node name="MenuHowToButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/InfoButtonsRow"]
-custom_minimum_size = Vector2(0, 26)
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -693,21 +703,21 @@ layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="MenuSettingsButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow"]
-custom_minimum_size = Vector2(0, 26)
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 11
 text = "Настройки"
 icon = ExtResource("15_ic_settings")
 
 [node name="MenuQuitButton" type="Button" parent="MainMenuOverlay/Center/Panel/Margin/VBox/SysButtonsRow"]
-custom_minimum_size = Vector2(0, 26)
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
 theme_override_colors/font_color = Color(0.96, 0.62, 0.60, 1)
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 11
 text = "Выход"
 icon = ExtResource("16_ic_quit")
 
@@ -717,6 +727,21 @@ theme_override_colors/font_color = Color(0.65, 0.62, 0.76, 1)
 theme_override_font_sizes/font_size = 10
 text = "Фигуры: 1/2/3 | Рестарт: R | Пауза: Esc"
 horizontal_alignment = 1
+
+[node name="MenuLangBtn" type="Button" parent="MainMenuOverlay"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -66.0
+offset_top = 10.0
+offset_right = -10.0
+offset_bottom = 34.0
+grow_horizontal = 0
+focus_mode = 0
+theme_override_colors/font_color = Color(0.96, 0.84, 0.42, 1)
+theme_override_font_sizes/font_size = 11
+text = "RU"
 
 [node name="LeaderboardOverlay" type="Control" parent="."]
 visible = false

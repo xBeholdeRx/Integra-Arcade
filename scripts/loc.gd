@@ -27,4 +27,6 @@ static func mode_name(mode_key: String) -> String:
 			return "Blitz" if lang == "en" else "Блиц"
 		"runner", "Забег", "Runner":
 			return "Runner" if lang == "en" else "Забег"
+		"daily", "День", "Daily":
+			return "Daily" if lang == "en" else "День"
 	return mode_key

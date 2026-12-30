@@ -29,6 +29,7 @@ var muted: bool = false
 var _music_ducked: bool = true
 var _heartbeat_active: bool = false
 var _heartbeat_timer: float = 0.0
+var _web_audio_unlocked: bool = false
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
@@ -100,6 +101,16 @@ func _load_looped_bgm(path: String) -> AudioStreamWAV:
 	if dup.data.size() > 0:
 		dup.loop_end = dup.data.size() / (bytes_per_sample * channels)
 	return dup
+
+
+func _input(event: InputEvent) -> void:
+	if _web_audio_unlocked or not OS.has_feature("web"):
+		return
+	if (event is InputEventMouseButton and (event as InputEventMouseButton).pressed) \
+		or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed) \
+		or (event is InputEventKey and (event as InputEventKey).pressed):
+		_web_audio_unlocked = true
+		_update_music_state(false)
 
 
 func _process(delta: float) -> void:
