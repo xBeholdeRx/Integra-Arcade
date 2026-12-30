@@ -168,7 +168,8 @@ static func generate_simple_warning(
 	blocked_cells: Array[Vector2i],
 	board_size: int = RUNNER_BOARD_SIZE,
 	coins: Array[CoinData] = [],
-	moves_budget: int = 4
+	moves_budget: int = 4,
+	extra_danger_cells: Array[Vector2i] = []
 ) -> Array[Vector2i]:
 	var reachable_cells: Array[Vector2i] = _get_player_one_step_cells(player_cell, blocked_cells, board_size)
 	var coin_maps: Array[Dictionary] = []
@@ -184,9 +185,13 @@ static func generate_simple_warning(
 		var candidate: Array[Vector2i] = _build_simple_warning_candidate(rng, player_cell, blocked_cells, board_size)
 		if candidate.is_empty():
 			continue
-		if not _has_safe_escape(reachable_cells, candidate):
+		var combined: Array[Vector2i] = candidate.duplicate()
+		for ed: Vector2i in extra_danger_cells:
+			if not combined.has(ed):
+				combined.append(ed)
+		if not _has_safe_escape(reachable_cells, combined):
 			continue
-		if _has_safe_route_to_coin(player_cell, reachable_cells, candidate, coins, coin_maps, blocked_cells, board_size, moves_budget):
+		if _has_safe_route_to_coin(player_cell, reachable_cells, combined, coins, coin_maps, blocked_cells, board_size, moves_budget):
 			return candidate
 		if fallback_safe.is_empty():
 			fallback_safe = candidate

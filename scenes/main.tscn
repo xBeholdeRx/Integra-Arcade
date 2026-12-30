@@ -491,6 +491,14 @@ theme_override_font_sizes/font_size = 13
 text = "НОВЫЙ РЕКОРД!"
 horizontal_alignment = 1
 
+[node name="GameOverNearMissLabel" type="Label" parent="GameOverOverlay/Center/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.78, 0.34, 1)
+theme_override_font_sizes/font_size = 11
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+
 [node name="PlayAgainButton" type="Button" parent="GameOverOverlay/Center/VBox"]
 layout_mode = 2
 focus_mode = 0

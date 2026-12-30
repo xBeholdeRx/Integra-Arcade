@@ -17,16 +17,33 @@ enum EnemyType {
 
 const PAWN_STEP_INTERVAL: float = 0.8
 const QUEEN_ATTACK_INTERVAL: float = 0.8
-const KING_STEP_INTERVAL: float = 0.5
+const KING_STEP_INTERVAL: float = 0.65
+const KING_SPECIAL_COOLDOWN: float = 8.0
+const KING_SPECIAL_WINDUP: float = 1.3
+const KING_SPECIAL_RECOVERY: float = 1.0
+const KING_WAVE_STEP_INTERVAL: float = 0.12
 const KING_MAX_HP: int = 3
 const KILL_REWARD_NORMAL: int = 25
 const KILL_REWARD_QUEEN: int = 40
 const KILL_REWARD_KING: int = 100
 
+enum KingPhase {
+	NORMAL,
+	SPECIAL_WINDUP,
+	SPECIAL_RECOVERY,
+}
+
 const KING_OFFSETS: Array[Vector2i] = [
 	Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
 	Vector2i(-1, 0),                   Vector2i(1, 0),
 	Vector2i(-1, 1),  Vector2i(0, 1),  Vector2i(1, 1),
+]
+
+const KING_ORTHO_OFFSETS: Array[Vector2i] = [
+	Vector2i(0, -1),
+	Vector2i(1, 0),
+	Vector2i(0, 1),
+	Vector2i(-1, 0),
 ]
 
 var cell: Vector2i
@@ -37,6 +54,13 @@ var attack_cells: Array[Vector2i] = []
 var hp: int = 1
 var max_hp: int = 1
 
+var king_phase: KingPhase = KingPhase.NORMAL
+var king_special_cooldown: float = KING_SPECIAL_COOLDOWN
+var king_special_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
+var king_special_cells: Array[Vector2i] = []
+var king_special_landing: Vector2i = Vector2i(-1, -1)
+var king_landing_neighbors: Array[Vector2i] = []
+
 
 func _init(p_cell: Vector2i, p_type: EnemyType, p_duration: float) -> void:
 	cell = p_cell
@@ -46,6 +70,8 @@ func _init(p_cell: Vector2i, p_type: EnemyType, p_duration: float) -> void:
 	if p_type == EnemyType.KING:
 		max_hp = KING_MAX_HP
 		hp = KING_MAX_HP
+		king_phase = KingPhase.NORMAL
+		king_special_cooldown = KING_SPECIAL_COOLDOWN
 	else:
 		max_hp = 1
 		hp = 1
@@ -161,6 +187,136 @@ func pick_next_move_cell(
 
 static func get_non_king_spawn_types() -> Array[EnemyType]:
 	return [EnemyType.ROOK, EnemyType.BISHOP, EnemyType.KNIGHT, EnemyType.PAWN]
+
+
+func get_all_danger_cells() -> Array[Vector2i]:
+	var out: Array[Vector2i] = attack_cells.duplicate()
+	if enemy_type == EnemyType.KING and king_phase == KingPhase.SPECIAL_WINDUP:
+		if king_special_landing != Vector2i(-1, -1) and not out.has(king_special_landing):
+			out.append(king_special_landing)
+		for nc: Vector2i in king_landing_neighbors:
+			if not out.has(nc):
+				out.append(nc)
+	return out
+
+
+func begin_king_special(
+	wall_cells: Array[Vector2i],
+	blocked_cells: Array[Vector2i],
+	player_cell: Vector2i,
+	board_size: int,
+	external_danger_cells: Array[Vector2i],
+	rng: RandomNumberGenerator
+) -> bool:
+	if enemy_type != EnemyType.KING:
+		return false
+
+	var forms: Array[ChessRules.PieceType] = [
+		ChessRules.PieceType.ROOK,
+		ChessRules.PieceType.BISHOP,
+		ChessRules.PieceType.KNIGHT,
+	]
+	for i: int in range(forms.size() - 1, 0, -1):
+		var j: int = rng.randi_range(0, i)
+		var tmp: ChessRules.PieceType = forms[i]
+		forms[i] = forms[j]
+		forms[j] = tmp
+
+	# Клетки, куда игрок может уйти за 1 ход любой из 3 базовых фигур
+	var player_escapes: Array[Vector2i] = []
+	for p: ChessRules.PieceType in ChessRules.ALL_PIECES:
+		for m: Vector2i in ChessRules.get_valid_moves(player_cell, p, wall_cells, board_size):
+			if not player_escapes.has(m):
+				player_escapes.append(m)
+
+	for form: ChessRules.PieceType in forms:
+		var atk_cells: Array[Vector2i] = ChessRules.get_valid_moves(cell, form, wall_cells, board_size)
+		if atk_cells.is_empty():
+			continue
+
+		var landing_candidates: Array[Vector2i] = []
+		for c: Vector2i in atk_cells:
+			if c == player_cell or wall_cells.has(c) or blocked_cells.has(c):
+				continue
+			landing_candidates.append(c)
+		if landing_candidates.is_empty():
+			continue
+
+		# Сортируем кандидаты: предпочитаем клетки на дистанции 2..4 от игрока (динамично, но честно)
+		var preferred: Array[Vector2i] = []
+		var others: Array[Vector2i] = []
+		for lc: Vector2i in landing_candidates:
+			var d: int = absi(lc.x - player_cell.x) + absi(lc.y - player_cell.y)
+			if d >= 2 and d <= 4:
+				preferred.append(lc)
+			else:
+				others.append(lc)
+		for list_variant: Variant in [preferred, others]:
+			var pool: Array[Vector2i] = (list_variant as Array[Vector2i]).duplicate()
+			while not pool.is_empty():
+				var idx: int = rng.randi_range(0, pool.size() - 1)
+				var chosen_landing: Vector2i = pool[idx]
+				pool.remove_at(idx)
+
+				var neighbors: Array[Vector2i] = _get_landing_wave_neighbors(chosen_landing, wall_cells, board_size)
+				# Проверяем, что у игрока гарантированно остаётся безопасный путь отхода!
+				var has_safe: bool = false
+				for esc: Vector2i in player_escapes:
+					if not atk_cells.has(esc) and not neighbors.has(esc) and not external_danger_cells.has(esc):
+						has_safe = true
+						break
+				if not has_safe:
+					continue
+
+				king_phase = KingPhase.SPECIAL_WINDUP
+				king_special_piece = form
+				king_special_cells = atk_cells
+				king_special_landing = chosen_landing
+				king_landing_neighbors = neighbors
+				attack_cells = atk_cells.duplicate()
+				attack_duration = KING_SPECIAL_WINDUP
+				attack_timer = KING_SPECIAL_WINDUP
+				return true
+
+	return false
+
+
+func enter_king_recovery() -> void:
+	king_phase = KingPhase.SPECIAL_RECOVERY
+	attack_cells.clear()
+	king_special_cells.clear()
+	king_special_landing = Vector2i(-1, -1)
+	king_landing_neighbors.clear()
+	attack_duration = KING_SPECIAL_RECOVERY
+	attack_timer = KING_SPECIAL_RECOVERY
+	king_special_cooldown = KING_SPECIAL_COOLDOWN
+
+
+func exit_king_recovery(wall_cells: Array[Vector2i], board_size: int) -> void:
+	king_phase = KingPhase.NORMAL
+	king_special_cells.clear()
+	king_special_landing = Vector2i(-1, -1)
+	king_landing_neighbors.clear()
+	attack_duration = KING_STEP_INTERVAL
+	attack_timer = KING_STEP_INTERVAL
+	compute_attack_cells(wall_cells, board_size)
+
+
+func reset_king_special_on_hit() -> void:
+	king_phase = KingPhase.NORMAL
+	king_special_cells.clear()
+	king_special_landing = Vector2i(-1, -1)
+	king_landing_neighbors.clear()
+	king_special_cooldown = maxf(king_special_cooldown, 4.0)
+
+
+static func _get_landing_wave_neighbors(landing: Vector2i, wall_cells: Array[Vector2i], board_size: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for offset: Vector2i in KING_ORTHO_OFFSETS:
+		var nb: Vector2i = landing + offset
+		if ChessRules.is_inside_board(nb, board_size) and not wall_cells.has(nb):
+			out.append(nb)
+	return out
 
 
 static func get_enemy_name(t: EnemyType) -> String:

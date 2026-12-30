@@ -15,11 +15,12 @@ const MAX_MOVES_WITHOUT_COIN: int = 5
 const MAX_MOVES_WITHOUT_COIN_RUNNER: int = 7
 const GUARANTEED_COIN_REACH_MOVES: int = 4
 const HAZARD_COOLDOWN_DURATION: float = 0.45
+const BOSS_HAZARD_COOLDOWN_DURATION: float = 1.15
 const EXPANSION_BREATHER_DURATION: float = 1.2
 const ECHO_SECOND_STRIKE_DURATION: float = 0.65
-const PHANTOM_UNLOCK_SCORE: int = 150
+const PHANTOM_UNLOCK_SCORE: int = 550
 const PHANTOM_RESPAWN_COOLDOWN: float = 6.5
-const KING_SCORE_STEP: int = 500
+const KING_SCORE_STEP: int = 1000
 const FIRE_CURSE_DURATION: float = 10.0
 const FIRE_CURSE_SPEED_MULT: float = 1.2
 
@@ -93,6 +94,7 @@ enum HazardPhase {
 @onready var game_over_score_label: Label = $GameOverOverlay/Center/VBox/GameOverScoreLabel
 @onready var game_over_stats_label: Label = $GameOverOverlay/Center/VBox/GameOverStatsLabel
 @onready var new_record_label: Label = $GameOverOverlay/Center/VBox/NewRecordLabel
+@onready var game_over_near_miss_label: Label = $GameOverOverlay/Center/VBox/GameOverNearMissLabel
 @onready var play_again_button: Button = $GameOverOverlay/Center/VBox/PlayAgainButton
 @onready var game_over_menu_button: Button = $GameOverOverlay/Center/VBox/GameOverMenuButton
 
@@ -120,6 +122,7 @@ enum HazardPhase {
 
 @onready var main_menu_overlay: Control = $MainMenuOverlay
 @onready var menu_left_statue: TextureRect = $MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow/LeftStatue
+@onready var menu_crest_icon: TextureRect = $MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow/CrestIcon
 @onready var menu_right_statue: TextureRect = $MainMenuOverlay/Center/Panel/Margin/VBox/CrestRow/RightStatue
 @onready var menu_best_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuBestLabel
 @onready var menu_controls_label: Label = $MainMenuOverlay/Center/Panel/Margin/VBox/MenuControlsLabel
@@ -247,6 +250,9 @@ var _warning_cells: Array[Vector2i] = []
 var _echo_cells: Array[Vector2i] = []
 var _phantom: PhantomEnemy
 var _phantom_respawn_timer: float = 4.0
+var _king_wave_steps: Array[Vector2i] = []
+var _king_wave_idx: int = -1
+var _king_wave_timer: float = 0.0
 var _score: int = 0
 var _is_new_record: bool = false
 var _moves_count: int = 0
@@ -566,9 +572,17 @@ func _process(delta: float) -> void:
 			if _hazard_timer <= 0.0:
 				_advance_rolling_wave()
 
+	# Ударная волна приземления Чёрного Короля (идёт по соседним клеткам независимо от основной волны)
+	if _app_state == AppState.PLAYING and not _king_wave_steps.is_empty():
+		_king_wave_timer -= hazard_delta
+		if _king_wave_timer <= 0.0:
+			_advance_king_landing_wave()
+
 	# Призрачная вражеская фигура (максимум 1 на доске; в Дуэли управляется пинг-понгом Хоста)
 	if _app_state == AppState.PLAYING and _hazard_phase != HazardPhase.WAITING_FIRST_MOVE:
 		if _phantom != null:
+			if _phantom.enemy_type == PhantomEnemy.EnemyType.KING and _phantom.king_phase == PhantomEnemy.KingPhase.NORMAL:
+				_phantom.king_special_cooldown = maxf(_phantom.king_special_cooldown - hazard_delta, 0.0)
 			_phantom.attack_timer -= hazard_delta
 			if _phantom.attack_timer <= 0.0:
 				_resolve_phantom_turn()
@@ -822,11 +836,13 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 	_echo_cells.clear()
 	_phantom = null
 	_phantom_respawn_timer = 3.5 if _is_blitz else 4.5
+	_clear_king_landing_wave()
 
 	board_view.clear_strike()
 	board_view.clear_wave_visuals()
 	board_view.set_echo_preview([])
 	board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
+	board_view.set_king_special_visuals(0, [], Vector2i(-1, -1), [])
 	board_view.set_runner_state(_is_runner, _pit_cells, 0.0)
 	board_view.clear_popups()
 	board_view.clear_banner()
@@ -1651,6 +1667,7 @@ func _apply_equipped_skin() -> void:
 	var t_rook: Texture2D = load(base + "piece_rook.png") as Texture2D if ResourceLoader.exists(base + "piece_rook.png") else load("res://assets/sprites/piece_rook.png") as Texture2D
 	var t_bishop: Texture2D = load(base + "piece_bishop.png") as Texture2D if ResourceLoader.exists(base + "piece_bishop.png") else load("res://assets/sprites/piece_bishop.png") as Texture2D
 	var t_knight: Texture2D = load(base + "piece_knight.png") as Texture2D if ResourceLoader.exists(base + "piece_knight.png") else load("res://assets/sprites/piece_knight.png") as Texture2D
+	var t_crest: Texture2D = load(base + "menu_crest.png") as Texture2D if ResourceLoader.exists(base + "menu_crest.png") else load("res://assets/sprites/menu_crest.png") as Texture2D
 	if t_rook != null:
 		rook_button.icon = t_rook
 		duel_rook_btn.icon = t_rook
@@ -1658,6 +1675,8 @@ func _apply_equipped_skin() -> void:
 	if t_bishop != null:
 		bishop_button.icon = t_bishop
 		duel_bishop_btn.icon = t_bishop
+	if t_crest != null and menu_crest_icon != null:
+		menu_crest_icon.texture = t_crest
 	if t_knight != null:
 		knight_button.icon = t_knight
 		duel_knight_btn.icon = t_knight
@@ -1800,8 +1819,8 @@ func _update_how_to_page() -> void:
 		bodies = [
 			"You play as the WHITE piece and can shapeshift freely:\nRook (+) moves straight, Bishop (×) moves diagonally,\nKnight (L) leaps over stone walls & pits! " + ctrl_en,
 			"At most 2 coins appear at once — collect each with its MATCHING piece!\nYou have 5 moves per coin (7 in Runner). Collect within 1–3 moves\nto build combos: x2 = +15, x3 = +20, x4+ = +30 (resets on move 4).",
-			"Red runes strike in 2.2s (speeding up to 1.5s). At 100+ pts\nEcho Strikes (II) hit adjacent tiles 0.65s later. At 250+ pts\nFlame Waves roll tile-by-tile, and at 250 / 750 / 1500 the arena grows!",
-			"Capture a BLACK enemy for +25/+40 pts and +2 moves! Every 500 pts\nthe 3-HP BLACK KING boss appears (8-way, 0.5s, +100 pts + Rune).\nRunes: Shield, Hourglass (-25%), Queen (5s), Teleport, & Duel Fire Rune (1.2x)!",
+			"Red runes strike in 2.2s (speeding up to 1.5s). At 250+ pts Flame Waves\nroll tile-by-tile, at 400+ Echo Strikes (II) hit adjacent tiles 0.65s later,\nand at 250 / 750 / 1500 the arena grows up to 10×10!",
+			"Capture a BLACK enemy (550+ pts) for +25/+40 pts and +2 moves! Every 1000 pts\nthe 3-HP BLACK KING boss appears (0.65s + 8s enhanced Rook/Bishop/Knight strike).\nRunes: Shield, Hourglass (-25%), Queen (5s), Teleport, & Duel Fire Rune (1.2x)!",
 			"Classic — expanding 7×7 → 10×10. Blitz — max speed. Runner — endless road.\nWi-Fi Duel — shared runes (1 for both!), enemy ping-pong & x4+ curses!\nComplete 5 Achievements to unlock custom White Piece skins!",
 		]
 	else:
@@ -1809,8 +1828,8 @@ func _update_how_to_page() -> void:
 		bodies = [
 			"Ты играешь за БЕЛУЮ фигуру и можешь свободно превращаться:\nЛадья (+) бьёт по прямым, Слон (×) — по диагоналям,\nКонь (Г) перепрыгивает каменные стены и ямы! " + ctrl_ru,
 			"На поле всегда не больше 2 монет — бери монету ТОЛЬКО её фигурой!\nНа сбор даётся 5 ходов (7 в «Забеге»). Успеешь за 1–3 хода —\nкопишь комбо: x2 = +15, x3 = +20, x4+ = +30 (на 4-м ходе сброс).",
-			"Красные руны бьют через 2.2с (ускоряясь до 1.5с). С 100+ очков\nпоявляется Эхо-удар (II — второй удар через 0.65с рядом),\nс 250+ — Огненная волна (по 1 клетке), а на 250 / 750 / 1500 арена растёт!",
-			"Сруби ЧЁРНОГО врага (+25/+40 очк. и +2 хода)! Каждые 500 очк. выходит\nбосс ЧЁРНЫЙ КОРОЛЬ (3 HP, ходит во все стороны за 0.5с, +100 очк. + Руна).\nРуны: Щит, Часы (-25%), Ферзь (5с), Телепорт и Руна Огня в Дуэли (1.2x)!",
+			"Красные руны бьют через 2.2с (ускоряясь до 1.5с). С 250+ очков идут\nОгненные волны (по 1 клетке), с 400+ — Эхо-удары (II через 0.65с рядом),\nа на 250 / 750 / 1500 арена растёт вплоть до 10×10!",
+			"Сруби ЧЁРНОГО врага (с 550+ очк.) за +25/+40 очк. и +2 хода! Каждые 1000 очк.\nвыходит босс ЧЁРНЫЙ КОРОЛЬ (3 HP, 0.65с + усиленный удар раз в 8с).\nРуны: Щит, Часы (-25%), Ферзь (5с), Телепорт и Руна Огня в Дуэли (1.2x)!",
 			"Классика (7×7→10×10), Блиц (макс. скорость), Забег (бесконечная дорога).\nДуэль Wi-Fi: общие руны (1 на двоих!), пинг-понг врага и проклятия x4+!\nВыполняй 5 достижений, чтобы открыть новые облики белых фигур!",
 		]
 
@@ -2132,6 +2151,13 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 			_hazard_timer = 0.65
 		else:
 			_trigger_game_over(_wave_burning_cells, Loc.tr_pair("Шагнул в огненную волну!", "Stepped into a flame wave!"))
+			return
+
+	if _king_wave_idx >= 0 and _king_wave_idx < _king_wave_steps.size() and _king_wave_steps[_king_wave_idx] == _player_cell:
+		if _try_consume_shield(Loc.tr_pair("ЩИТ!", "SHIELD!")):
+			_clear_king_landing_wave()
+		else:
+			_trigger_game_over([_player_cell], Loc.tr_pair("Накрыло волной Чёрного Короля!", "Hit by the Black King's shockwave!"))
 			return
 
 	var killed_phantom: bool = _try_kill_phantom_at_player()
@@ -2486,6 +2512,7 @@ func _check_arena_expansion() -> bool:
 	board_view.set_echo_preview([])
 	_phantom = null
 	_phantom_respawn_timer = 3.5
+	_clear_king_landing_wave()
 	_sync_phantom_visuals()
 	_clear_active_wave()
 	board_view.clear_strike()
@@ -2525,7 +2552,7 @@ func _spawn_next_hazard() -> void:
 	if _is_runner:
 		_spawn_runner_hazard()
 		return
-	if HazardDirector.should_spawn_wave_attack(_rng, _score, _is_blitz):
+	if HazardDirector.should_spawn_wave_attack(_rng, _score, _is_blitz, _is_king_active()):
 		_spawn_rolling_wave()
 	else:
 		_spawn_warning_wave()
@@ -2570,7 +2597,8 @@ func _spawn_runner_hazard() -> void:
 		blocked,
 		_board_size,
 		_coins,
-		runner_budget
+		runner_budget,
+		_get_phantom_danger_cells()
 	)
 	if _warning_cells.is_empty():
 		_hazard_phase = HazardPhase.COOLDOWN
@@ -2962,7 +2990,7 @@ func _advance_rolling_wave() -> void:
 	if _wave_step_index >= _active_wave.step_count():
 		_clear_active_wave()
 		_hazard_phase = HazardPhase.COOLDOWN
-		_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN if _is_runner else HAZARD_COOLDOWN_DURATION
+		_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN if _is_runner else (BOSS_HAZARD_COOLDOWN_DURATION if _is_king_active() else HAZARD_COOLDOWN_DURATION)
 		_refresh_state(false)
 		_send_duel_snapshot()
 		return
@@ -3000,6 +3028,8 @@ func _spawn_warning_wave() -> void:
 	_clear_active_wave()
 	_echo_cells.clear()
 	var moves_budget: int = mini(GUARANTEED_COIN_REACH_MOVES, _moves_left_for_coin)
+	var boss_active: bool = _is_king_active()
+	var extra_danger: Array[Vector2i] = _get_phantom_danger_cells()
 	_warning_cells = HazardDirector.generate_warnings(
 		_rng,
 		_player_cell,
@@ -3009,9 +3039,11 @@ func _spawn_warning_wave() -> void:
 		moves_budget,
 		_score,
 		_board_size,
-		_is_blitz
+		_is_blitz,
+		extra_danger,
+		boss_active
 	)
-	if HazardDirector.should_attach_echo(_rng, _score, _is_blitz):
+	if HazardDirector.should_attach_echo(_rng, _score, _is_blitz, boss_active):
 		_echo_cells = HazardDirector.build_echo_cells(_rng, _warning_cells, _wall_cells, _board_size)
 	board_view.set_echo_preview(_echo_cells)
 	_current_warning_duration = HazardDirector.get_warning_duration(_score, _is_blitz)
@@ -3058,16 +3090,78 @@ func _resolve_hazard_strike() -> void:
 		return
 
 	_hazard_phase = HazardPhase.COOLDOWN
-	_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN if _is_runner else HAZARD_COOLDOWN_DURATION
+	_hazard_timer = RunnerDirector.RUNNER_HAZARD_COOLDOWN if _is_runner else (BOSS_HAZARD_COOLDOWN_DURATION if _is_king_active() else HAZARD_COOLDOWN_DURATION)
 	_refresh_state(false)
 	_send_duel_snapshot()
 
 
 # ==================== ПРИЗРАЧНЫЕ ВРАЖЕСКИЕ ФИГУРЫ И БОСС «ЧЁРНЫЙ КОРОЛЬ» ====================
 
+func _is_king_active() -> bool:
+	return _phantom != null and _phantom.enemy_type == PhantomEnemy.EnemyType.KING
+
+
+func _get_phantom_danger_cells() -> Array[Vector2i]:
+	var danger: Array[Vector2i] = []
+	if _phantom != null:
+		danger = _phantom.get_all_danger_cells()
+	if not _king_wave_steps.is_empty():
+		var start_i: int = maxi(_king_wave_idx, 0)
+		for i: int in range(start_i, _king_wave_steps.size()):
+			var kc: Vector2i = _king_wave_steps[i]
+			if not danger.has(kc):
+				danger.append(kc)
+	return danger
+
+
+func _start_king_landing_wave(neighbors: Array[Vector2i]) -> void:
+	_king_wave_steps = neighbors.duplicate()
+	_king_wave_idx = -1
+	_king_wave_timer = 0.0
+	if _king_wave_steps.is_empty():
+		board_view.set_king_wave_visuals([], [], [])
+		return
+	_advance_king_landing_wave()
+
+
+func _advance_king_landing_wave() -> void:
+	_king_wave_idx += 1
+	if _king_wave_idx >= _king_wave_steps.size():
+		_clear_king_landing_wave()
+		return
+
+	var burning: Array[Vector2i] = [_king_wave_steps[_king_wave_idx]]
+	var next_c: Array[Vector2i] = []
+	if _king_wave_idx + 1 < _king_wave_steps.size():
+		next_c.append(_king_wave_steps[_king_wave_idx + 1])
+	var trail_c: Array[Vector2i] = []
+	if _king_wave_idx - 1 >= 0:
+		trail_c.append(_king_wave_steps[_king_wave_idx - 1])
+	board_view.set_king_wave_visuals(burning, next_c, trail_c)
+
+	if burning.has(_player_cell):
+		if _try_consume_shield(Loc.tr_pair("ЩИТ!", "SHIELD!")):
+			_clear_king_landing_wave()
+			_refresh_state(false)
+			return
+		_trigger_game_over(burning, Loc.tr_pair("Накрыло волной Чёрного Короля!", "Hit by the Black King's shockwave!"))
+		return
+
+	_sfx.play_wave_tick(_king_wave_idx)
+	_king_wave_timer = PhantomEnemy.KING_WAVE_STEP_INTERVAL
+
+
+func _clear_king_landing_wave() -> void:
+	_king_wave_steps.clear()
+	_king_wave_idx = -1
+	_king_wave_timer = 0.0
+	board_view.set_king_wave_visuals([], [], [])
+
+
 func _sync_phantom_visuals() -> void:
 	if _phantom == null:
 		board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0, 1, 1)
+		board_view.set_king_special_visuals(0, [], Vector2i(-1, -1), [])
 	else:
 		board_view.set_phantom_visuals(
 			true,
@@ -3078,6 +3172,15 @@ func _sync_phantom_visuals() -> void:
 			_phantom.hp,
 			_phantom.max_hp
 		)
+		if _phantom.enemy_type == PhantomEnemy.EnemyType.KING:
+			board_view.set_king_special_visuals(
+				int(_phantom.king_phase),
+				_phantom.king_special_cells,
+				_phantom.king_special_landing,
+				_phantom.king_landing_neighbors
+			)
+		else:
+			board_view.set_king_special_visuals(0, [], Vector2i(-1, -1), [])
 
 
 func _check_king_boss_spawn() -> void:
@@ -3119,7 +3222,7 @@ func _spawn_black_king() -> void:
 	board_view.spawn_sparks(chosen_cell, PhantomEnemy.get_enemy_color(PhantomEnemy.EnemyType.KING), 24)
 	board_view.show_arena_banner(
 		Loc.tr_pair("ЧЁРНЫЙ КОРОЛЬ!", "BLACK KING!"),
-		Loc.tr_pair("Босс 3 HP • Все направления • 0.5с!", "3 HP Boss • All 8 ways • 0.5s!")
+		Loc.tr_pair("Босс 3 HP • 0.65с • Усиленный удар раз в 8с!", "3 HP Boss • 0.65s • Enhanced strike every 8s!")
 	)
 
 
@@ -3130,6 +3233,8 @@ func _try_kill_phantom_at_player() -> bool:
 	# Мини-босс Чёрный Король (3 HP): при 1-м и 2-м ударе телепортируется + вспышка +2 хода!
 	if _phantom.enemy_type == PhantomEnemy.EnemyType.KING and _phantom.hp > 1:
 		_phantom.hp -= 1
+		_phantom.reset_king_special_on_hit()
+		_clear_king_landing_wave()
 		_moves_left_for_coin = mini(_moves_left_for_coin + 2, _get_max_moves_without_coin())
 		_hitstop_timer = 0.055
 		_sfx.play_king_hit()
@@ -3178,6 +3283,7 @@ func _try_kill_phantom_at_player() -> bool:
 
 	_phantom = null
 	_phantom_respawn_timer = PHANTOM_RESPAWN_COOLDOWN
+	_clear_king_landing_wave()
 	_sync_phantom_visuals()
 
 	_hitstop_timer = 0.055
@@ -3293,6 +3399,72 @@ func _find_clear_pawn_columns() -> Array[int]:
 func _resolve_phantom_turn() -> void:
 	if _phantom == null:
 		return
+
+	# Особая машина состояний Чёрного Короля (Усиленная атака раз в 8с: подготовка 1.3с -> удар + волна -> отдых 1.0с)
+	if _phantom.enemy_type == PhantomEnemy.EnemyType.KING:
+		if _phantom.king_phase == PhantomEnemy.KingPhase.SPECIAL_WINDUP:
+			var sp_cells: Array[Vector2i] = _phantom.king_special_cells.duplicate()
+			var landing: Vector2i = _phantom.king_special_landing
+			var wave_nb: Array[Vector2i] = _phantom.king_landing_neighbors.duplicate()
+			if sp_cells.has(_player_cell):
+				if _try_consume_shield(Loc.tr_pair("ЩИТ!", "SHIELD!")):
+					board_view.flash_strike(sp_cells, false)
+					_phantom.enter_king_recovery()
+					_sync_phantom_visuals()
+					_refresh_state(false)
+					return
+				_trigger_game_over(sp_cells, Loc.tr_pair("Сражён усиленным ударом Короля!", "Struck by the King's special attack!"))
+				return
+			_sfx.play_strike()
+			board_view.flash_strike(sp_cells, false)
+			if _settings.screen_shake:
+				board_view.trigger_shake(5.2, 0.20)
+			if ChessRules.is_inside_board(landing, _board_size):
+				_phantom.cell = landing
+			_phantom.enter_king_recovery()
+			_start_king_landing_wave(wave_nb)
+			if _app_state != AppState.PLAYING:
+				return
+			board_view.spawn_score_popup(_phantom.cell, Loc.tr_pair("УЯЗВИМ 1с!", "OPEN 1s!"), Color(0.45, 0.94, 1.0, 1.0))
+			_sync_phantom_visuals()
+			_refresh_state(false)
+			return
+
+		if _phantom.king_phase == PhantomEnemy.KingPhase.SPECIAL_RECOVERY:
+			_phantom.exit_king_recovery(_get_blocked_cells(), _board_size)
+			_sync_phantom_visuals()
+			_refresh_state(false)
+			return
+
+		if _phantom.king_special_cooldown <= 0.0:
+			var blocked_sp: Array[Vector2i] = []
+			for coin: CoinData in _coins:
+				blocked_sp.append(coin.cell)
+			if _artifact != null:
+				blocked_sp.append(_artifact.cell)
+			var ext_danger: Array[Vector2i] = _warning_cells.duplicate()
+			for wc: Vector2i in _wave_burning_cells:
+				if not ext_danger.has(wc):
+					ext_danger.append(wc)
+			if _active_wave != null and _hazard_phase == HazardPhase.WAVE_ROLLING:
+				for nc: Vector2i in _active_wave.get_step_cells(_wave_step_index + 1):
+					if not ext_danger.has(nc):
+						ext_danger.append(nc)
+			if _phantom.begin_king_special(_get_blocked_cells(), blocked_sp, _player_cell, _board_size, ext_danger, _rng):
+				_sfx.play_enemy_spawn()
+				board_view.spawn_sparks(_phantom.cell, Color(1.0, 0.72, 0.20, 1.0), 18)
+				var form_lbl: String = ""
+				match _phantom.king_special_piece:
+					ChessRules.PieceType.ROOK:
+						form_lbl = Loc.tr_pair("УДАР ЛАДЬИ!", "ROOK STRIKE!")
+					ChessRules.PieceType.BISHOP:
+						form_lbl = Loc.tr_pair("УДАР СЛОНА!", "BISHOP STRIKE!")
+					_:
+						form_lbl = Loc.tr_pair("УДАР КОНЯ!", "KNIGHT LEAP!")
+				board_view.spawn_score_popup(_phantom.cell, form_lbl, Color(1.0, 0.84, 0.28, 1.0))
+				_sync_phantom_visuals()
+				_refresh_state(false)
+				return
 
 	var hit_cells: Array[Vector2i] = _phantom.attack_cells.duplicate()
 	if hit_cells.has(_player_cell):
@@ -3422,10 +3594,43 @@ func _trigger_game_over(lethal_cells: Array[Vector2i], reason: String) -> void:
 			_moves_count,
 		]
 	new_record_label.visible = _is_new_record
+	var near_miss_text: String = _build_near_miss_hint()
+	game_over_near_miss_label.text = near_miss_text
+	game_over_near_miss_label.visible = not near_miss_text.is_empty()
 	play_again_button.text = Loc.tr_pair("Играть снова", "Play Again") if _is_mobile else (
 		Loc.tr_pair("[%s] Играть снова", "[%s] Play Again") % SettingsManager.get_key_label(_settings.key_restart)
 	)
 	_update_overlays()
+
+
+func _build_near_miss_hint() -> String:
+	if _is_runner:
+		if not _settings.has_achievement("runner_500") and _runner_rows_traveled < 500 and (500 - _runner_rows_traveled) <= 150:
+			return Loc.tr_pair("Чуть-чуть! До трофея 500м: ещё %dм", "So close! To 500m trophy: %dm left") % (500 - _runner_rows_traveled)
+		if not _is_new_record and _settings.best_score > _score and (_settings.best_score - _score) <= 180:
+			return Loc.tr_pair("Почти рекорд! Не хватило %d очк.", "Almost a record! Only %d pts short") % (_settings.best_score - _score)
+		var next_m: int = ((_runner_rows_traveled / 100) + 1) * 100
+		return Loc.tr_pair("Следующая цель: %dм (осталось %dм)", "Next milestone: %dm (%dm to go)") % [next_m, next_m - _runner_rows_traveled]
+
+	# Классика и Блиц: находим ближайшую значимую цель!
+	if not _is_new_record and _settings.best_score > _score and (_settings.best_score - _score) <= 200:
+		return Loc.tr_pair("Почти рекорд! Не хватило всего %d очк.", "Almost a record! Just %d pts short") % (_settings.best_score - _score)
+
+	var next_arena: int = ArenaPatterns.get_next_threshold(_arena_stage)
+	var next_king: int = ((_score / KING_SCORE_STEP) + 1) * KING_SCORE_STEP
+	var diff_arena: int = (next_arena - _score) if (next_arena > _score) else 999999
+	var diff_king: int = next_king - _score
+
+	if not _settings.has_achievement("combo_10") and _max_combo >= 7 and _max_combo < 10:
+		return Loc.tr_pair("Чуть-чуть до трофея комбо x10 (было x%d)!", "So close to x10 combo trophy (reached x%d)!") % _max_combo
+
+	if diff_arena <= diff_king and next_arena > 0:
+		var next_sz: int = ArenaPatterns.get_board_size(_arena_stage + 1)
+		return Loc.tr_pair("До арены %dx%d осталось %d очк.", "%d pts away from %dx%d arena") % (
+			[diff_arena, next_sz, next_sz] if Loc.is_en() else [next_sz, next_sz, diff_arena]
+		)
+
+	return Loc.tr_pair("До Чёрного Короля (%d): ещё %d очк.", "Next Black King (%d): %d pts away") % [next_king, diff_king]
 
 
 func _spawn_coin() -> void:

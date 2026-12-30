@@ -9,7 +9,7 @@ const BASE_WARNING_DURATION: float = 2.2
 const MIN_WARNING_DURATION: float = 1.5
 const SPEEDUP_STEP_SCORE: int = 100
 const SPEEDUP_STEP_SECONDS: float = 0.1
-const ECHO_UNLOCK_SCORE: int = 100
+const ECHO_UNLOCK_SCORE: int = 400
 const WAVE_UNLOCK_SCORE: int = 250
 
 enum PatternType {
@@ -71,21 +71,35 @@ static func get_warning_duration(score: int, is_blitz: bool = false) -> float:
 	return maxf(MIN_WARNING_DURATION, BASE_WARNING_DURATION - float(steps) * SPEEDUP_STEP_SECONDS)
 
 
-static func should_spawn_wave_attack(rng: RandomNumberGenerator, score: int, is_blitz: bool = false) -> bool:
+static func should_spawn_wave_attack(
+	rng: RandomNumberGenerator,
+	score: int,
+	is_blitz: bool = false,
+	is_boss_active: bool = false
+) -> bool:
+	if is_boss_active:
+		return rng.randf() < 0.25
 	if is_blitz:
-		return rng.randf() < 0.50
+		return rng.randf() < 0.45
 	if score < WAVE_UNLOCK_SCORE:
 		return false
 	var chance: float = 0.42 if score < 750 else 0.50
 	return rng.randf() < chance
 
 
-static func should_attach_echo(rng: RandomNumberGenerator, score: int, is_blitz: bool = false) -> bool:
+static func should_attach_echo(
+	rng: RandomNumberGenerator,
+	score: int,
+	is_blitz: bool = false,
+	is_boss_active: bool = false
+) -> bool:
+	if is_boss_active:
+		return false
 	if is_blitz:
-		return rng.randf() < 0.40
+		return rng.randf() < 0.36
 	if score < ECHO_UNLOCK_SCORE:
 		return false
-	return rng.randf() < 0.36
+	return rng.randf() < 0.34
 
 
 ## Строит клетки 2-й волны (Эхо-удар): сдвиг основной атаки на 1 клетку в сторону,
@@ -139,17 +153,20 @@ static func generate_warnings(
 	moves_budget: int,
 	score: int,
 	board_size: int = ChessRules.DEFAULT_BOARD_SIZE,
-	is_blitz: bool = false
+	is_blitz: bool = false,
+	extra_danger_cells: Array[Vector2i] = [],
+	is_boss_active: bool = false
 ) -> Array[Vector2i]:
-	var pattern_count: int = _get_pattern_count(score, is_blitz)
+	var pattern_count: int = _get_pattern_count(score, is_blitz, is_boss_active)
 	var pool: Array[PatternType] = TIER_4_PATTERNS if is_blitz else _get_unlocked_patterns(score)
 	var reachable_cells: Array[Vector2i] = _get_all_reachable_cells(player_cell, wall_cells, board_size)
-	var max_coverage: int = floori(float(board_size * board_size - wall_cells.size()) * 0.65)
+	var max_cov_ratio: float = 0.40 if is_boss_active else 0.54
+	var max_coverage: int = floori(float(board_size * board_size - wall_cells.size()) * max_cov_ratio)
 	var coin_maps: Array[Dictionary] = _build_coin_maps(coins, wall_cells, board_size, moves_budget)
 
 	var fallback_escape_candidate: Array[Vector2i] = []
 
-	for _attempt: int in range(20):
+	for _attempt: int in range(24):
 		var candidate: Array[Vector2i] = []
 		for i: int in range(pattern_count):
 			var target_player: bool = (i == 0 and rng.randf() < 0.8)
@@ -165,10 +182,14 @@ static func generate_warnings(
 				if not wall_cells.has(cell) and not candidate.has(cell):
 					candidate.append(cell)
 
-		if candidate.size() > max_coverage or not _has_safe_escape(reachable_cells, candidate):
+		if candidate.size() > max_coverage:
 			continue
 
-		if _has_safe_route_to_coin(player_cell, reachable_cells, candidate, coins, coin_maps, wall_cells, board_size, moves_budget):
+		var combined_danger: Array[Vector2i] = _merge_danger_cells(candidate, extra_danger_cells)
+		if not _has_safe_escape(reachable_cells, combined_danger):
+			continue
+
+		if _has_safe_route_to_coin(player_cell, reachable_cells, combined_danger, coins, coin_maps, wall_cells, board_size, moves_budget):
 			return candidate
 
 		if fallback_escape_candidate.is_empty():
@@ -181,10 +202,20 @@ static func generate_warnings(
 	for cell: Vector2i in _make_row(player_cell.y, board_size):
 		if not wall_cells.has(cell):
 			fallback.append(cell)
-	if _has_safe_escape(reachable_cells, fallback):
+	if _has_safe_escape(reachable_cells, _merge_danger_cells(fallback, extra_danger_cells)):
 		return fallback
 
 	return []
+
+
+static func _merge_danger_cells(a: Array[Vector2i], b: Array[Vector2i]) -> Array[Vector2i]:
+	if b.is_empty():
+		return a
+	var merged: Array[Vector2i] = a.duplicate()
+	for c: Vector2i in b:
+		if not merged.has(c):
+			merged.append(c)
+	return merged
 
 
 ## Генерирует волновую атаку (строго по 1 клетке за шаг), доступную с 250+ очков (в Блице — с 0 на макс. скорости).
@@ -403,28 +434,35 @@ static func _has_safe_route_to_coin(
 	return false
 
 
-static func _get_pattern_count(score: int, is_blitz: bool = false) -> int:
+static func _get_pattern_count(score: int, is_blitz: bool = false, is_boss_active: bool = false) -> int:
+	var count: int = 1
 	if is_blitz:
-		if score >= 900:
-			return 4
-		if score >= 300:
-			return 3
-		return 2
-	if score >= 1500:
-		return 4
-	if score >= 600:
-		return 3
-	if score >= 120:
-		return 2
-	return 1
+		if score >= 1200:
+			count = 4
+		elif score >= 600:
+			count = 3
+		else:
+			count = 2
+	else:
+		if score >= 1500:
+			count = 4
+		elif score >= 750:
+			count = 3
+		elif score >= 150:
+			count = 2
+		else:
+			count = 1
+	if is_boss_active:
+		count = maxi(count - 1, 1)
+	return count
 
 
 static func _get_unlocked_patterns(score: int) -> Array[PatternType]:
-	if score >= 450:
+	if score >= 1500:
 		return TIER_4_PATTERNS
-	if score >= 200:
+	if score >= 750:
 		return TIER_3_PATTERNS
-	if score >= 80:
+	if score >= 150:
 		return TIER_2_PATTERNS
 	return TIER_1_PATTERNS
 

@@ -74,6 +74,13 @@ var _phantom_attack_cells: Array[Vector2i] = []
 var _phantom_progress: float = 0.0
 var _phantom_hp: int = 1
 var _phantom_max_hp: int = 1
+var _king_phase: int = 0
+var _king_special_cells: Array[Vector2i] = []
+var _king_landing_cell: Vector2i = Vector2i(-1, -1)
+var _king_landing_neighbors: Array[Vector2i] = []
+var _king_wave_burning: Array[Vector2i] = []
+var _king_wave_next: Array[Vector2i] = []
+var _king_wave_trail: Array[Vector2i] = []
 var _phantom_dash_offset: Vector2 = Vector2.ZERO
 var _phantom_tween: Tween
 var _phantom_afterimages: Array[Dictionary] = []
@@ -705,6 +712,33 @@ func clear_wave_visuals() -> void:
 	_redraw_all()
 
 
+func set_king_special_visuals(
+	phase: int,
+	special_cells: Array[Vector2i],
+	landing_cell: Vector2i,
+	landing_neighbors: Array[Vector2i]
+) -> void:
+	_king_phase = phase
+	_king_special_cells = special_cells.duplicate()
+	_king_landing_cell = landing_cell
+	_king_landing_neighbors = landing_neighbors.duplicate()
+	_redraw_all()
+
+
+func set_king_wave_visuals(
+	burning: Array[Vector2i],
+	next_cells: Array[Vector2i],
+	trail: Array[Vector2i]
+) -> void:
+	_king_wave_burning = burning.duplicate()
+	_king_wave_next = next_cells.duplicate()
+	_king_wave_trail = trail.duplicate()
+	for bc: Vector2i in _king_wave_burning:
+		if _shake_rng.randf() < 0.65:
+			spawn_sparks(bc, Color(1.0, 0.72, 0.22, 1.0), 3)
+	_redraw_all()
+
+
 func show_arena_banner(title: String, subtitle: String) -> void:
 	_banner_title = title
 	_banner_subtitle = subtitle
@@ -1119,8 +1153,47 @@ func _on_world_drawer_draw() -> void:
 			d.draw_string(echo_font, epos + Vector2(21.0, 12.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.18, 0.08, 0.04, echo_a))
 			d.draw_string(echo_font, epos + Vector2(20.0, 11.0), "II", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.88, 0.45, echo_a))
 
-	# 5а2. Зона атаки Призрачной фигуры (багрово-пурпурная зарядка; блокируется стенами!)
-	if _phantom_active and not _phantom_attack_cells.is_empty():
+	# 5а2. Зона атаки Призрачной фигуры (багрово-пурпурная зарядка; для усиленной атаки Короля — атакующие руны + метка приземления!)
+	if _phantom_active and _phantom_type == PhantomEnemy.EnemyType.KING and _king_phase == 1:
+		var ks_urgent: float = 1.0 if _phantom_progress < 0.65 else (0.72 + 0.28 * sin(_anim_time * 26.0))
+		var ks_charge: float = roundf(lerpf(6.0, float(TILE_SIZE - 6), _phantom_progress))
+		for kcell: Vector2i in _king_special_cells:
+			var kpos: Vector2 = _cell_to_board_pos(kcell)
+			var kcenter: Vector2 = _cell_to_board_center(kcell)
+			d.draw_rect(Rect2(kpos.x + 1.0, kpos.y + 1.0, 30.0, 30.0), Color(0.86, 0.14, 0.18, 0.26), true)
+			d.draw_rect(
+				Rect2(roundf(kcenter.x - ks_charge * 0.5), roundf(kcenter.y - ks_charge * 0.5), ks_charge, ks_charge),
+				Color(1.0, 0.28, 0.16, (0.28 + 0.36 * _phantom_progress) * ks_urgent),
+				true
+			)
+			if _tex_hazard_rune != null:
+				d.draw_texture_rect(
+					_tex_hazard_rune,
+					Rect2(kpos.x, kpos.y, float(TILE_SIZE), float(TILE_SIZE)),
+					false,
+					Color(1.0, 0.84, 0.42, (0.65 + 0.35 * _phantom_progress) * ks_urgent)
+				)
+			d.draw_rect(Rect2(kpos.x + 1.0, kpos.y + 1.0, 30.0, 30.0), Color(1.0, 0.66, 0.22, 0.90 * ks_urgent), false, 1.0)
+
+		# Предпросмотр волновой атаки по соседним клеткам от точки приземления Короля!
+		var wave_prev_a: float = 0.62 + 0.32 * sin(_anim_time * 16.0)
+		for ncell: Vector2i in _king_landing_neighbors:
+			var npos: Vector2 = _cell_to_board_pos(ncell)
+			var dir_v: Vector2i = ncell - _king_landing_cell
+			d.draw_rect(Rect2(npos.x + 2.0, npos.y + 2.0, 28.0, 28.0), Color(1.0, 0.52, 0.14, 0.22 * wave_prev_a), true)
+			_draw_corner_brackets(d, npos, 3.0, 5.0, Color(1.0, 0.78, 0.24, wave_prev_a))
+			_draw_wave_chevron(d, _cell_to_board_center(ncell), dir_v, Color(1.0, 0.92, 0.52, wave_prev_a))
+
+		# Яркий золотой прицел-метка точки приземления Чёрного Короля!
+		if ChessRules.is_inside_board(_king_landing_cell, _board_size):
+			var lpos: Vector2 = _cell_to_board_pos(_king_landing_cell)
+			var lc: Vector2 = _cell_to_board_center(_king_landing_cell)
+			var lp: float = 0.75 + 0.25 * sin(_anim_time * 20.0)
+			d.draw_rect(Rect2(lpos.x + 2.0, lpos.y + 2.0, 28.0, 28.0), Color(1.0, 0.84, 0.24, 0.30 * lp), true)
+			_draw_corner_brackets(d, lpos, 1.0, 7.0, Color(1.0, 0.92, 0.42, lp))
+			d.draw_rect(Rect2(lc.x - 5.0, lc.y - 1.0, 10.0, 2.0), Color(1.0, 0.96, 0.65, lp), true)
+			d.draw_rect(Rect2(lc.x - 1.0, lc.y - 5.0, 2.0, 10.0), Color(1.0, 0.96, 0.65, lp), true)
+	elif _phantom_active and not _phantom_attack_cells.is_empty():
 		var p_urgent: float = 1.0 if _phantom_progress < 0.7 else (0.72 + 0.28 * sin(_anim_time * 26.0))
 		var p_charge: float = roundf(lerpf(4.0, float(TILE_SIZE - 8), _phantom_progress))
 		var p_col_bg: Color = Color(0.76, 0.08, 0.34, 0.18)
@@ -1138,6 +1211,20 @@ func _on_world_drawer_draw() -> void:
 			d.draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), p_col_border, false, 1.0)
 			if _phantom_type == PhantomEnemy.EnemyType.PAWN and pcell == _phantom_cell + Vector2i(0, -1):
 				_draw_wave_chevron(d, pcenter, Vector2i(0, -1), Color(1.0, 0.80, 0.45, 0.95))
+
+	# 5а3. Ударная волна приземления Чёрного Короля по соседним клеткам
+	for kt: Vector2i in _king_wave_trail:
+		var ktpos: Vector2 = _cell_to_board_pos(kt)
+		d.draw_rect(Rect2(ktpos.x + 3.0, ktpos.y + 3.0, 26.0, 26.0), Color(1.0, 0.48, 0.16, 0.24), true)
+	for kn: Vector2i in _king_wave_next:
+		var knpos: Vector2 = _cell_to_board_pos(kn)
+		d.draw_rect(Rect2(knpos.x + 2.0, knpos.y + 2.0, 28.0, 28.0), Color(1.0, 0.62, 0.18, 0.36), true)
+		d.draw_rect(Rect2(knpos.x + 2.0, knpos.y + 2.0, 28.0, 28.0), Color(1.0, 0.84, 0.32, 0.92), false, 2.0)
+	for kb: Vector2i in _king_wave_burning:
+		var kbpos: Vector2 = _cell_to_board_pos(kb)
+		d.draw_rect(Rect2(kbpos.x + 1.0, kbpos.y + 1.0, 30.0, 30.0), Color(0.98, 0.26, 0.14, 0.90), true)
+		d.draw_rect(Rect2(kbpos.x + 5.0, kbpos.y + 5.0, 22.0, 22.0), Color(1.0, 0.68, 0.20, 0.94), true)
+		d.draw_rect(Rect2(kbpos.x + 10.0, kbpos.y + 10.0, 12.0, 12.0), Color(1.0, 0.96, 0.72, 0.96), true)
 
 	# 5б. Волновая атака (путь волны -> остывающий след -> надвигающийся фронт -> горящая волна)
 	for pcell: Vector2i in _wave_path_cells:
@@ -1173,7 +1260,15 @@ func _on_world_drawer_draw() -> void:
 			var has_matching_coin: bool = _has_matching_coin_at(move_cell)
 			var has_artifact: bool = (_artifact != null and _artifact.cell == move_cell)
 			var has_phantom: bool = (_phantom_active and _phantom_cell == move_cell)
-			var is_danger: bool = _warning_cells.has(move_cell) or _wave_next_cells.has(move_cell) or _wave_burning_cells.has(move_cell) or (_phantom_active and _phantom_attack_cells.has(move_cell))
+			var is_danger: bool = (
+				_warning_cells.has(move_cell)
+				or _wave_next_cells.has(move_cell)
+				or _wave_burning_cells.has(move_cell)
+				or _king_wave_burning.has(move_cell)
+				or _king_wave_next.has(move_cell)
+				or (_phantom_active and _phantom_attack_cells.has(move_cell))
+				or (_phantom_active and _king_phase == 1 and _king_landing_neighbors.has(move_cell))
+			)
 
 			if _teleport_targeting:
 				var tp_fill: Color = Color(0.76, 0.36, 1.0, 0.22) if (has_matching_coin or has_phantom) else Color(0.68, 0.32, 0.96, 0.11)
@@ -1276,8 +1371,14 @@ func _on_world_drawer_draw() -> void:
 		var ph_col: Color = PhantomEnemy.get_enemy_color(_phantom_type)
 		var aura_a: float = 0.22 + 0.14 * sin(_anim_time * 8.5)
 		if _phantom_type == PhantomEnemy.EnemyType.KING:
-			d.draw_rect(Rect2(ph_top_left.x + 1.0, ph_top_left.y + 1.0, 30.0, 30.0), Color(0.92, 0.14, 0.24, aura_a * 1.25), true)
-			d.draw_rect(Rect2(ph_top_left.x + 1.0, ph_top_left.y + 1.0, 30.0, 30.0), Color(1.0, 0.78, 0.24, 0.75), false, 1.0)
+			if _king_phase == 2:
+				# Король отдыхает 1 секунду после усиленного удара — окно уязвимости!
+				var rec_a: float = 0.55 + 0.35 * sin(_anim_time * 12.0)
+				d.draw_rect(Rect2(ph_top_left.x + 1.0, ph_top_left.y + 1.0, 30.0, 30.0), Color(0.28, 0.84, 1.0, 0.22), true)
+				_draw_corner_brackets(d, ph_top_left, 1.0, 6.0, Color(0.45, 0.94, 1.0, rec_a))
+			else:
+				d.draw_rect(Rect2(ph_top_left.x + 1.0, ph_top_left.y + 1.0, 30.0, 30.0), Color(0.92, 0.14, 0.24, aura_a * 1.25), true)
+				d.draw_rect(Rect2(ph_top_left.x + 1.0, ph_top_left.y + 1.0, 30.0, 30.0), Color(1.0, 0.78, 0.24, 0.75), false, 1.0)
 		else:
 			d.draw_rect(Rect2(ph_top_left.x + 3.0, ph_top_left.y + 3.0, 26.0, 26.0), Color(ph_col.r, ph_col.g, ph_col.b, aura_a), true)
 		var ph_tex: Texture2D = _tex_enemies.get(_phantom_type) as Texture2D
@@ -1310,7 +1411,9 @@ func _on_world_drawer_draw() -> void:
 			d.draw_rect(Rect2(cx - 1.0, cy - 3.0, 2.0, 3.0), Color(1.0, 0.96, 0.65, blink), true)
 			d.draw_rect(Rect2(cx + 2.0, cy - 2.0, 2.0, 2.0), crown_c, true)
 		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, 24.0, 3.0), Color(0.06, 0.05, 0.08, 0.92), true)
-		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, roundf(24.0 * _phantom_progress), 3.0), ph_col, true)
+		var bar_col: Color = Color(0.36, 0.92, 1.0, 1.0) if (_phantom_type == PhantomEnemy.EnemyType.KING and _king_phase == 2) else ph_col
+		var bar_ratio: float = (1.0 - _phantom_progress) if (_phantom_type == PhantomEnemy.EnemyType.KING and _king_phase == 2) else _phantom_progress
+		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, roundf(24.0 * bar_ratio), 3.0), bar_col, true)
 
 	# 10. Призрачный шлейф рывка игрока (уникальный остаточный след для каждого скина!)
 	for ghost: Dictionary in _afterimages:
