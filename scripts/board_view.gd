@@ -64,6 +64,7 @@ var _slow_active: bool = false
 var _teleport_targeting: bool = false
 var _fire_curse_active: bool = false
 var _current_skin: String = "classic"
+var _current_board_theme: String = "dungeon"
 var _warning_cells: Array[Vector2i] = []
 var _warning_progress: float = 0.0
 var _echo_preview_cells: Array[Vector2i] = []
@@ -238,6 +239,29 @@ func set_player_skin(skin_id: String) -> void:
 
 func set_fire_curse_active(active: bool) -> void:
 	_fire_curse_active = active
+	_redraw_all()
+
+
+func set_board_theme(theme_id: String) -> void:
+	_current_board_theme = theme_id
+	var base: String = "res://assets/sprites/" if theme_id == "dungeon" else "res://assets/sprites/boards/%s/" % theme_id
+	_tex_tiles_light.clear()
+	_tex_tiles_dark.clear()
+	_tex_walls.clear()
+	for v: int in range(3):
+		var pl: String = base + ("tile_light_%d.png" % v)
+		var pd: String = base + ("tile_dark_%d.png" % v)
+		var tl: Texture2D = load(pl) as Texture2D if ResourceLoader.exists(pl) else load("res://assets/sprites/tile_light_%d.png" % v) as Texture2D
+		var td: Texture2D = load(pd) as Texture2D if ResourceLoader.exists(pd) else load("res://assets/sprites/tile_dark_%d.png" % v) as Texture2D
+		if tl != null:
+			_tex_tiles_light.append(tl)
+		if td != null:
+			_tex_tiles_dark.append(td)
+	for wv: int in range(2):
+		var pw: String = base + ("wall_pillar_%d.png" % wv)
+		var wt: Texture2D = load(pw) as Texture2D if ResourceLoader.exists(pw) else load("res://assets/sprites/wall_pillar_%d.png" % wv) as Texture2D
+		if wt != null:
+			_tex_walls.append(wt)
 	_redraw_all()
 
 
@@ -930,8 +954,8 @@ func _draw() -> void:
 
 	_draw_stone_border_frame(bx, by, bs)
 
-	# Внутренняя тонкая руническая окантовка (меняет цвет при Проклятии Огня / Замедлении / Телепорте)
-	var trim_col: Color = Color("#7a725c")
+	# Внутренняя тонкая руническая окантовка (меняет цвет при Проклятии Огня / Замедлении / Телепорте или под тему доски)
+	var trim_col: Color = _get_theme_trim_color()
 	if _teleport_targeting:
 		trim_col = Color(0.78, 0.42, 1.0, 1.0)
 	elif _fire_curse_active:
@@ -950,6 +974,16 @@ func _draw() -> void:
 		draw_rect(Rect2(bx, cliff_bar_y, roundf(bs * _runner_cliff_progress), 3.0), Color(0.92, 0.18, 0.24, 0.96), true)
 
 
+func _get_theme_trim_color() -> Color:
+	match _current_board_theme:
+		"obsidian": return Color("#a84624")
+		"frost": return Color("#5ba6cc")
+		"temple": return Color("#c79d42")
+		"astral": return Color("#8f5cc7")
+		"catacombs": return Color("#389c7f")
+	return Color("#7a725c")
+
+
 func _draw_stone_border_frame(bx: float, by: float, bs: float) -> void:
 	var c_mortar: Color = Color("#101218")
 	var c_shadow: Color = Color("#20242e")
@@ -959,6 +993,52 @@ func _draw_stone_border_frame(bx: float, by: float, bs: float) -> void:
 	var c_moss_d: Color = Color("#1e331f")
 	var c_moss_m: Color = Color("#365930")
 	var c_moss_l: Color = Color("#548041")
+	match _current_board_theme:
+		"obsidian":
+			c_mortar = Color("#0c090d")
+			c_shadow = Color("#1c171e")
+			c_mid = Color("#2d252e")
+			c_worn = Color("#3f343d")
+			c_hi = Color("#5c4d54")
+			c_moss_d = Color("#6b160c")
+			c_moss_m = Color("#cc3814")
+			c_moss_l = Color("#ff7626")
+		"frost":
+			c_mortar = Color("#0a121c")
+			c_shadow = Color("#19293b")
+			c_mid = Color("#2c4661")
+			c_worn = Color("#3f6282")
+			c_hi = Color("#74a5cc")
+			c_moss_d = Color("#2d6f9e")
+			c_moss_m = Color("#5ec4eb")
+			c_moss_l = Color("#dcf8ff")
+		"temple":
+			c_mortar = Color("#17110b")
+			c_shadow = Color("#362819")
+			c_mid = Color("#57432a")
+			c_worn = Color("#755b3a")
+			c_hi = Color("#a88959")
+			c_moss_d = Color("#7a5414")
+			c_moss_m = Color("#c99932")
+			c_moss_l = Color("#ffe67a")
+		"astral":
+			c_mortar = Color("#0c0917")
+			c_shadow = Color("#1b1430")
+			c_mid = Color("#2e244f")
+			c_worn = Color("#453773")
+			c_hi = Color("#725ea8")
+			c_moss_d = Color("#521e80")
+			c_moss_m = Color("#a24be0")
+			c_moss_l = Color("#edb5ff")
+		"catacombs":
+			c_mortar = Color("#081211")
+			c_shadow = Color("#132624")
+			c_mid = Color("#21403b")
+			c_worn = Color("#305c54")
+			c_hi = Color("#51877b")
+			c_moss_d = Color("#134f3f")
+			c_moss_m = Color("#26a882")
+			c_moss_l = Color("#63ffd0")
 
 	var seg_count: int = maxi(_board_size, 7)
 	var seg_len: float = bs / float(seg_count)
@@ -1666,21 +1746,57 @@ func _draw_corner_brackets(canvas: CanvasItem, tile_pos: Vector2, inset: float, 
 func _draw_corner_brazier(canvas: CanvasItem, center: Vector2, seed_offset: float) -> void:
 	var flicker: float = 0.88 + 0.12 * sin(_anim_time * 11.0 + seed_offset) + 0.06 * sin(_anim_time * 23.0 + seed_offset * 2.1)
 	var sway_x: float = roundf(sin(_anim_time * 9.0 + seed_offset) * 0.8)
+	var f_glow: Color = Color(1.0, 0.54, 0.16, 1.0)
+	var f_outer: Color = Color(0.86, 0.24, 0.10, 0.92)
+	var f_mid: Color = Color(1.0, 0.56, 0.14, 0.96)
+	var f_top: Color = Color(1.0, 0.88, 0.42, 0.98)
+	var f_core: Color = Color(1.0, 0.96, 0.78, 1.0)
+	match _current_board_theme:
+		"obsidian":
+			f_glow = Color(1.0, 0.24, 0.14, 1.0)
+			f_outer = Color(0.76, 0.10, 0.12, 0.95)
+			f_mid = Color(0.98, 0.28, 0.14, 0.96)
+			f_top = Color(1.0, 0.66, 0.24, 0.98)
+			f_core = Color(1.0, 0.92, 0.66, 1.0)
+		"frost":
+			f_glow = Color(0.28, 0.78, 1.0, 1.0)
+			f_outer = Color(0.14, 0.44, 0.86, 0.92)
+			f_mid = Color(0.28, 0.78, 1.0, 0.96)
+			f_top = Color(0.68, 0.95, 1.0, 0.98)
+			f_core = Color(0.95, 1.0, 1.0, 1.0)
+		"temple":
+			f_glow = Color(1.0, 0.80, 0.24, 1.0)
+			f_outer = Color(0.84, 0.52, 0.10, 0.92)
+			f_mid = Color(1.0, 0.80, 0.20, 0.96)
+			f_top = Color(1.0, 0.94, 0.56, 0.98)
+			f_core = Color(1.0, 0.99, 0.86, 1.0)
+		"astral":
+			f_glow = Color(0.76, 0.32, 1.0, 1.0)
+			f_outer = Color(0.46, 0.14, 0.78, 0.94)
+			f_mid = Color(0.78, 0.34, 1.0, 0.96)
+			f_top = Color(0.94, 0.68, 1.0, 0.98)
+			f_core = Color(1.0, 0.92, 1.0, 1.0)
+		"catacombs":
+			f_glow = Color(0.22, 0.92, 0.68, 1.0)
+			f_outer = Color(0.10, 0.54, 0.44, 0.92)
+			f_mid = Color(0.22, 0.88, 0.68, 0.96)
+			f_top = Color(0.58, 1.0, 0.86, 0.98)
+			f_core = Color(0.90, 1.0, 0.96, 1.0)
 	# Мягкое многослойное факельное свечение на каменные углы доски (без резкого кольца)
-	canvas.draw_circle(center, 28.0 * flicker, Color(1.0, 0.50, 0.14, 0.022 * flicker))
-	canvas.draw_circle(center, 20.0 * flicker, Color(1.0, 0.56, 0.18, 0.032 * flicker))
-	canvas.draw_circle(center, 13.0 * flicker, Color(1.0, 0.66, 0.24, 0.052 * flicker))
-	canvas.draw_circle(center, 8.0 * flicker, Color(1.0, 0.78, 0.34, 0.075 * flicker))
+	canvas.draw_circle(center, 28.0 * flicker, Color(f_glow.r, f_glow.g, f_glow.b, 0.024 * flicker))
+	canvas.draw_circle(center, 20.0 * flicker, Color(f_glow.r, f_glow.g, f_glow.b, 0.036 * flicker))
+	canvas.draw_circle(center, 13.0 * flicker, Color(f_glow.r, f_glow.g, f_glow.b, 0.056 * flicker))
+	canvas.draw_circle(center, 8.0 * flicker, Color(f_glow.r, f_glow.g, f_glow.b, 0.080 * flicker))
 	# Кованая железная чаша жаровни
 	canvas.draw_rect(Rect2(center.x - 5.0, center.y - 4.0, 10.0, 9.0), Color("#0c0e14"), true)
 	canvas.draw_rect(Rect2(center.x - 4.0, center.y - 3.0, 8.0, 7.0), Color("#2c313d"), true)
 	canvas.draw_rect(Rect2(center.x - 4.0, center.y - 3.0, 8.0, 1.0), Color("#596275"), true)
 	canvas.draw_rect(Rect2(center.x - 3.0, center.y - 2.0, 6.0, 5.0), Color("#151821"), true)
-	# Живое пиксельное пламя (3 слоя: багровый -> янтарный -> горячее ядро)
-	canvas.draw_rect(Rect2(center.x - 3.0, center.y - 2.0, 6.0, 4.0), Color(0.86, 0.24, 0.10, 0.92), true)
-	canvas.draw_rect(Rect2(center.x - 2.0 + sway_x, center.y - 4.0, 4.0, 4.0), Color(1.0, 0.56, 0.14, 0.96), true)
-	canvas.draw_rect(Rect2(center.x - 1.0 + sway_x, center.y - 5.0, 2.0, 3.0), Color(1.0, 0.88, 0.42, 0.98), true)
-	canvas.draw_rect(Rect2(center.x - 1.0, center.y - 1.0, 2.0, 2.0), Color(1.0, 0.96, 0.78, 1.0), true)
+	# Живое пиксельное пламя (3 слоя под цвет темы доски!)
+	canvas.draw_rect(Rect2(center.x - 3.0, center.y - 2.0, 6.0, 4.0), f_outer, true)
+	canvas.draw_rect(Rect2(center.x - 2.0 + sway_x, center.y - 4.0, 4.0, 4.0), f_mid, true)
+	canvas.draw_rect(Rect2(center.x - 1.0 + sway_x, center.y - 5.0, 2.0, 3.0), f_top, true)
+	canvas.draw_rect(Rect2(center.x - 1.0, center.y - 1.0, 2.0, 2.0), f_core, true)
 
 
 func _draw_wave_chevron(canvas: CanvasItem, center: Vector2, dir: Vector2i, col: Color) -> void:

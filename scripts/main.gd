@@ -181,7 +181,10 @@ enum HazardPhase {
 
 @onready var achievements_overlay: Control = $AchievementsOverlay
 @onready var achievements_title_label: Label = $AchievementsOverlay/Center/Panel/Margin/VBox/AchievementsTitle
+@onready var ach_tab_pieces_btn: Button = $AchievementsOverlay/Center/Panel/Margin/VBox/TabRow/TabPiecesBtn
+@onready var ach_tab_boards_btn: Button = $AchievementsOverlay/Center/Panel/Margin/VBox/TabRow/TabBoardsBtn
 @onready var ach_list_box: VBoxContainer = $AchievementsOverlay/Center/Panel/Margin/VBox/Columns/AchCol/AchListBox
+@onready var skins_header_label: Label = $AchievementsOverlay/Center/Panel/Margin/VBox/Columns/SkinsCol/SkinsHeader
 @onready var skins_list_box: VBoxContainer = $AchievementsOverlay/Center/Panel/Margin/VBox/Columns/SkinsCol/SkinsListBox
 @onready var skin_fx_label: Label = $AchievementsOverlay/Center/Panel/Margin/VBox/SkinFxLabel
 @onready var achievements_back_button: Button = $AchievementsOverlay/Center/Panel/Margin/VBox/AchievementsBackButton
@@ -197,6 +200,7 @@ var _how_to_page: int = 0
 var _guide_textures: Array[Texture2D] = []
 var _records_open: bool = false
 var _achievements_open: bool = false
+var _achievements_tab: int = 0 # 0 = Облики фигур, 1 = Темы доски
 var _duel_lobby_open: bool = false
 var _restart_confirm_open: bool = false
 var _rebinding_action: String = ""
@@ -261,6 +265,9 @@ var _moves_left_for_coin: int = MAX_MOVES_WITHOUT_COIN
 var _combo: int = 0
 var _max_combo: int = 0
 var _coins_collected: int = 0
+var _run_artifacts_collected: int = 0
+var _run_queens_killed: int = 0
+var _run_kings_killed: int = 0
 
 var _artifact: ArtifactData
 var _next_artifact_coin: int = FIRST_ARTIFACT_COIN
@@ -308,6 +315,7 @@ func _ready() -> void:
 		vibration_check.visible = false
 
 	_apply_equipped_skin()
+	_apply_equipped_board_theme()
 	_apply_localization()
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_on_viewport_size_changed()
@@ -381,6 +389,8 @@ func _connect_signals() -> void:
 	menu_settings_button.pressed.connect(_open_settings)
 	menu_quit_button.pressed.connect(func() -> void: get_tree().quit())
 	leaderboard_back_button.pressed.connect(_close_records)
+	ach_tab_pieces_btn.pressed.connect(func() -> void: _switch_achievements_tab(0))
+	ach_tab_boards_btn.pressed.connect(func() -> void: _switch_achievements_tab(1))
 	achievements_back_button.pressed.connect(_close_achievements)
 	how_to_prev_btn.pressed.connect(func() -> void: _step_how_to_page(-1))
 	how_to_next_btn.pressed.connect(func() -> void: _step_how_to_page(1))
@@ -802,6 +812,9 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 	_combo = 0
 	_max_combo = 0
 	_coins_collected = 0
+	_run_artifacts_collected = 0
+	_run_queens_killed = 0
+	_run_kings_killed = 0
 	_pit_cells.clear()
 	_runner_next_walls.clear()
 	_runner_next_pits.clear()
@@ -1303,6 +1316,11 @@ func _finalize_duel_result() -> void:
 	_sfx.set_music_ducked(true)
 	if _score > _opponent_score:
 		_sfx.play_expand()
+		if (_score - _opponent_score) >= 500:
+			_settings.duel_big_wins += 1
+			_settings.save_all()
+			if _settings.duel_big_wins >= 3:
+				_try_unlock_achievement("duel_champ")
 		_show_duel_result(1, Loc.tr_pair("Ты набрал больше очков! (%d > %d)", "You scored higher! (%d > %d)") % [_score, _opponent_score])
 	elif _score < _opponent_score:
 		_show_duel_result(-1, Loc.tr_pair("Соперник набрал больше очков (%d < %d)", "Rival scored higher (%d < %d)") % [_score, _opponent_score])
@@ -1411,6 +1429,7 @@ func _send_duel_snapshot() -> void:
 		"sl": (_slow_timer > 0.0) or (_teleport_slow_timer > 0.0),
 		"fc": _fire_curse_timer > 0.0,
 		"sk": _settings.equipped_skin,
+		"bt": _settings.equipped_board_theme,
 		"sc": _score,
 		"cb": maxi(_combo, 1),
 		"ml": _moves_left_for_coin,
@@ -1495,6 +1514,9 @@ func _on_opponent_state_received(data: Dictionary) -> void:
 	var opp_skin: String = String(data.get("sk", "classic"))
 	if opponent_board_view._current_skin != opp_skin:
 		opponent_board_view.set_player_skin(opp_skin)
+	var opp_board: String = String(data.get("bt", "dungeon"))
+	if opponent_board_view._current_board_theme != opp_board:
+		opponent_board_view.set_board_theme(opp_board)
 
 	var raw_wv: Variant = data.get("wv", {})
 	if raw_wv is Dictionary and not (raw_wv as Dictionary).is_empty():
@@ -1581,75 +1603,154 @@ func _close_achievements() -> void:
 	_update_overlays()
 
 
+func _switch_achievements_tab(tab_idx: int) -> void:
+	_sfx.play_ui_click()
+	_achievements_tab = clampi(tab_idx, 0, 1)
+	_populate_achievements_ui()
+
+
 func _populate_achievements_ui() -> void:
 	for child: Node in ach_list_box.get_children():
 		child.queue_free()
 	for child: Node in skins_list_box.get_children():
 		child.queue_free()
 
-	var unlocked_cnt: int = _settings.get_unlocked_count()
+	var total_cnt: int = _settings.get_total_unlocked_count()
+	var pieces_cnt: int = _settings.get_unlocked_count()
+	var boards_cnt: int = _settings.get_board_unlocked_count()
 	achievements_title_label.text = Loc.tr_pair(
-		"ДОСТИЖЕНИЯ И ОБЛИКИ (%d / 5)",
-		"ACHIEVEMENTS & SKINS (%d / 5)"
-	) % unlocked_cnt
+		"ТРОФЕИ И КАСТОМИЗАЦИЯ (%d / 10)",
+		"TROPHIES & CUSTOMIZATION (%d / 10)"
+	) % total_cnt
 
-	for meta: Dictionary in SettingsManager.get_achievements_meta():
-		var aid: String = String(meta.get("id", ""))
-		var done: bool = _settings.has_achievement(aid)
-		var title: String = String(meta.get("en_title" if Loc.is_en() else "ru_title", ""))
-		var desc: String = String(meta.get("en_desc" if Loc.is_en() else "ru_desc", ""))
-		var skin_meta: Dictionary = SettingsManager.get_skin_meta(String(meta.get("skin", "")))
-		var skin_name: String = String(skin_meta.get("en_name" if Loc.is_en() else "ru_name", ""))
+	ach_tab_pieces_btn.set_pressed_no_signal(_achievements_tab == 0)
+	ach_tab_boards_btn.set_pressed_no_signal(_achievements_tab == 1)
+	ach_tab_pieces_btn.text = Loc.tr_pair("Облики фигур (%d/5)", "Piece Skins (%d/5)") % pieces_cnt
+	ach_tab_boards_btn.text = Loc.tr_pair("Темы доски (%d/5)", "Board Themes (%d/5)") % boards_cnt
+	ach_tab_pieces_btn.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36, 1.0) if _achievements_tab == 0 else Color(0.75, 0.76, 0.85, 1.0))
+	ach_tab_boards_btn.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36, 1.0) if _achievements_tab == 1 else Color(0.75, 0.76, 0.85, 1.0))
 
-		var lbl: Label = Label.new()
-		var mark: String = "[✓]" if done else "[ ]"
-		lbl.text = "%s %s\n     %s → %s" % [mark, title, desc, skin_name]
-		lbl.add_theme_font_size_override("font_size", 10)
-		lbl.add_theme_color_override(
-			"font_color",
-			Color(0.98, 0.84, 0.34, 1.0) if done else Color(0.68, 0.68, 0.78, 1.0)
-		)
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ach_list_box.add_child(lbl)
+	if _achievements_tab == 0:
+		skins_header_label.text = Loc.tr_pair("ОБЛИКИ БЕЛЫХ ФИГУР", "WHITE PIECE SKINS")
+		for meta: Dictionary in SettingsManager.get_achievements_meta():
+			var aid: String = String(meta.get("id", ""))
+			var done: bool = _settings.has_achievement(aid)
+			var title: String = String(meta.get("en_title" if Loc.is_en() else "ru_title", ""))
+			var desc: String = String(meta.get("en_desc" if Loc.is_en() else "ru_desc", ""))
+			var skin_meta: Dictionary = SettingsManager.get_skin_meta(String(meta.get("skin", "")))
+			var skin_name: String = String(skin_meta.get("en_name" if Loc.is_en() else "ru_name", ""))
 
-	for smeta: Dictionary in SettingsManager.get_skins_meta():
-		var sid: String = String(smeta.get("id", "classic"))
-		var unlocked: bool = _settings.is_skin_unlocked(sid)
-		var equipped: bool = (_settings.equipped_skin == sid)
-		var sname: String = String(smeta.get("en_name" if Loc.is_en() else "ru_name", sid))
+			var lbl: Label = Label.new()
+			var mark: String = "[✓]" if done else "[ ]"
+			lbl.text = "%s %s\n     %s → %s" % [mark, title, desc, skin_name]
+			lbl.add_theme_font_size_override("font_size", 10)
+			lbl.add_theme_color_override(
+				"font_color",
+				Color(0.98, 0.84, 0.34, 1.0) if done else Color(0.68, 0.68, 0.78, 1.0)
+			)
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			ach_list_box.add_child(lbl)
 
-		var btn: Button = Button.new()
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(0, 26)
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.expand_icon = true
-		btn.add_theme_font_size_override("font_size", 10)
+		for smeta: Dictionary in SettingsManager.get_skins_meta():
+			var sid: String = String(smeta.get("id", "classic"))
+			var unlocked: bool = _settings.is_skin_unlocked(sid)
+			var equipped: bool = (_settings.equipped_skin == sid)
+			var sname: String = String(smeta.get("en_name" if Loc.is_en() else "ru_name", sid))
 
-		var preview_path: String = "res://assets/sprites/piece_rook.png" if sid == "classic" else "res://assets/sprites/skins/%s/piece_rook.png" % sid
-		if ResourceLoader.exists(preview_path):
-			btn.icon = load(preview_path) as Texture2D
+			var btn: Button = Button.new()
+			btn.focus_mode = Control.FOCUS_NONE
+			btn.custom_minimum_size = Vector2(0, 24)
+			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			btn.expand_icon = true
+			btn.add_theme_font_size_override("font_size", 10)
 
-		if equipped:
-			btn.text = "%s  [%s]" % [sname, Loc.tr_pair("АКТИВЕН", "ACTIVE")]
-			btn.add_theme_color_override("font_color", Color(0.45, 0.96, 0.64, 1.0))
-			btn.disabled = true
-		elif unlocked:
-			btn.text = sname
-			btn.add_theme_color_override("font_color", Color(0.94, 0.93, 0.96, 1.0))
-			btn.pressed.connect(func() -> void: _select_skin(sid))
-		else:
-			btn.text = "%s  [%s]" % [sname, Loc.tr_pair("ЗАКРЫТ", "LOCKED")]
-			btn.add_theme_color_override("font_color", Color(0.55, 0.54, 0.64, 0.72))
-			btn.add_theme_stylebox_override("disabled", btn.get_theme_stylebox("normal"))
-			btn.disabled = true
-			btn.modulate = Color(0.66, 0.66, 0.74, 0.68)
+			var preview_path: String = "res://assets/sprites/piece_rook.png" if sid == "classic" else "res://assets/sprites/skins/%s/piece_rook.png" % sid
+			if ResourceLoader.exists(preview_path):
+				btn.icon = load(preview_path) as Texture2D
 
-		skins_list_box.add_child(btn)
+			if equipped:
+				btn.text = "%s  [%s]" % [sname, Loc.tr_pair("АКТИВЕН", "ACTIVE")]
+				btn.add_theme_color_override("font_color", Color(0.45, 0.96, 0.64, 1.0))
+				btn.disabled = true
+			elif unlocked:
+				btn.text = sname
+				btn.add_theme_color_override("font_color", Color(0.94, 0.93, 0.96, 1.0))
+				btn.pressed.connect(func() -> void: _select_skin(sid))
+			else:
+				btn.text = "%s  [%s]" % [sname, Loc.tr_pair("ЗАКРЫТ", "LOCKED")]
+				btn.add_theme_color_override("font_color", Color(0.55, 0.54, 0.64, 0.72))
+				btn.add_theme_stylebox_override("disabled", btn.get_theme_stylebox("normal"))
+				btn.disabled = true
+				btn.modulate = Color(0.66, 0.66, 0.74, 0.68)
 
-	var active_meta: Dictionary = SettingsManager.get_skin_meta(_settings.equipped_skin)
-	var fx_desc: String = String(active_meta.get("en_fx" if Loc.is_en() else "ru_fx", ""))
-	skin_fx_label.text = Loc.tr_pair("Эффект: %s", "Skin FX: %s") % fx_desc
-	skin_fx_label.add_theme_color_override("font_color", board_view.get_skin_fx_color(Color(0.84, 0.88, 0.96, 1.0)))
+			skins_list_box.add_child(btn)
+
+		var active_meta: Dictionary = SettingsManager.get_skin_meta(_settings.equipped_skin)
+		var fx_desc: String = String(active_meta.get("en_fx" if Loc.is_en() else "ru_fx", ""))
+		skin_fx_label.text = Loc.tr_pair("Эффект: %s", "Skin FX: %s") % fx_desc
+		skin_fx_label.add_theme_color_override("font_color", board_view.get_skin_fx_color(Color(0.84, 0.88, 0.96, 1.0)))
+	else:
+		skins_header_label.text = Loc.tr_pair("ТЕМЫ ШАХМАТНОЙ ДОСКИ", "BOARD THEMES")
+		for meta: Dictionary in SettingsManager.get_board_achievements_meta():
+			var aid: String = String(meta.get("id", ""))
+			var done: bool = _settings.has_achievement(aid)
+			var title: String = String(meta.get("en_title" if Loc.is_en() else "ru_title", ""))
+			var desc: String = String(meta.get("en_desc" if Loc.is_en() else "ru_desc", ""))
+			if aid == "duel_champ" and not done and _settings.duel_big_wins > 0:
+				desc += " (%d/3)" % mini(_settings.duel_big_wins, 3)
+			var bmeta: Dictionary = SettingsManager.get_board_theme_meta(String(meta.get("board", "")))
+			var bname: String = String(bmeta.get("en_name" if Loc.is_en() else "ru_name", ""))
+
+			var lbl: Label = Label.new()
+			var mark: String = "[✓]" if done else "[ ]"
+			lbl.text = "%s %s\n     %s → %s" % [mark, title, desc, bname]
+			lbl.add_theme_font_size_override("font_size", 10)
+			lbl.add_theme_color_override(
+				"font_color",
+				Color(0.98, 0.84, 0.34, 1.0) if done else Color(0.68, 0.68, 0.78, 1.0)
+			)
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			ach_list_box.add_child(lbl)
+
+		for bmeta: Dictionary in SettingsManager.get_board_themes_meta():
+			var tid: String = String(bmeta.get("id", "dungeon"))
+			var unlocked: bool = _settings.is_board_theme_unlocked(tid)
+			var equipped: bool = (_settings.equipped_board_theme == tid)
+			var bname: String = String(bmeta.get("en_name" if Loc.is_en() else "ru_name", tid))
+
+			var btn: Button = Button.new()
+			btn.focus_mode = Control.FOCUS_NONE
+			btn.custom_minimum_size = Vector2(0, 24)
+			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			btn.expand_icon = true
+			btn.add_theme_font_size_override("font_size", 10)
+
+			var preview_path: String = "res://assets/sprites/boards/%s/preview.png" % tid
+			if ResourceLoader.exists(preview_path):
+				btn.icon = load(preview_path) as Texture2D
+
+			if equipped:
+				btn.text = "%s  [%s]" % [bname, Loc.tr_pair("АКТИВНА", "ACTIVE")]
+				btn.add_theme_color_override("font_color", Color(0.45, 0.96, 0.64, 1.0))
+				btn.disabled = true
+			elif unlocked:
+				btn.text = bname
+				btn.add_theme_color_override("font_color", Color(0.94, 0.93, 0.96, 1.0))
+				btn.pressed.connect(func() -> void: _select_board_theme(tid))
+			else:
+				btn.text = "%s  [%s]" % [bname, Loc.tr_pair("ЗАКРЫТА", "LOCKED")]
+				btn.add_theme_color_override("font_color", Color(0.55, 0.54, 0.64, 0.72))
+				btn.add_theme_stylebox_override("disabled", btn.get_theme_stylebox("normal"))
+				btn.disabled = true
+				btn.modulate = Color(0.66, 0.66, 0.74, 0.68)
+
+			skins_list_box.add_child(btn)
+
+		var active_b: Dictionary = SettingsManager.get_board_theme_meta(_settings.equipped_board_theme)
+		var b_fx: String = String(active_b.get("en_fx" if Loc.is_en() else "ru_fx", ""))
+		var b_col: Color = active_b.get("color", Color(0.84, 0.88, 0.96, 1.0)) as Color
+		skin_fx_label.text = Loc.tr_pair("Тема: %s", "Theme: %s") % b_fx
+		skin_fx_label.add_theme_color_override("font_color", b_col)
 
 
 func _select_skin(skin_id: String) -> void:
@@ -1658,6 +1759,18 @@ func _select_skin(skin_id: String) -> void:
 	_sfx.play_powerup()
 	_apply_equipped_skin()
 	_populate_achievements_ui()
+
+
+func _select_board_theme(theme_id: String) -> void:
+	if not _settings.equip_board_theme(theme_id):
+		return
+	_sfx.play_powerup()
+	_apply_equipped_board_theme()
+	_populate_achievements_ui()
+
+
+func _apply_equipped_board_theme() -> void:
+	board_view.set_board_theme(_settings.equipped_board_theme)
 
 
 func _apply_equipped_skin() -> void:
@@ -1690,13 +1803,32 @@ func _try_unlock_achievement(aid: String) -> void:
 	_vibrate(70)
 	var meta: Dictionary = SettingsManager.get_achievement_meta(aid)
 	var title: String = String(meta.get("en_title" if Loc.is_en() else "ru_title", aid))
-	var smeta: Dictionary = SettingsManager.get_skin_meta(String(meta.get("skin", "")))
-	var sname: String = String(smeta.get("en_name" if Loc.is_en() else "ru_name", ""))
+	var sub_text: String = ""
+	if meta.has("board"):
+		var bmeta: Dictionary = SettingsManager.get_board_theme_meta(String(meta.get("board", "")))
+		var bname: String = String(bmeta.get("en_name" if Loc.is_en() else "ru_name", ""))
+		sub_text = Loc.tr_pair("Открыта доска: %s", "Board unlocked: %s") % bname
+	else:
+		var smeta: Dictionary = SettingsManager.get_skin_meta(String(meta.get("skin", "")))
+		var sname: String = String(smeta.get("en_name" if Loc.is_en() else "ru_name", ""))
+		sub_text = Loc.tr_pair("Открыт облик: %s", "Skin unlocked: %s") % sname
 	board_view.spawn_sparks(_player_cell, Color(1.0, 0.86, 0.28, 1.0), 22)
 	board_view.show_arena_banner(
 		Loc.tr_pair("ДОСТИЖЕНИЕ: %s!", "ACHIEVEMENT: %s!") % title,
-		Loc.tr_pair("Открыт облик: %s", "Skin unlocked: %s") % sname
+		sub_text
 	)
+
+
+func _check_score_based_board_achievements() -> void:
+	if _is_blitz and _score >= 1500:
+		_try_unlock_achievement("blitz_1500")
+	if _run_artifacts_collected == 0:
+		if not _is_blitz and not _is_runner and _score >= 1500:
+			_try_unlock_achievement("untouchable")
+		elif _is_runner and _score >= 3000:
+			_try_unlock_achievement("untouchable")
+	if _score >= 3000 and _run_kings_killed >= 3:
+		_try_unlock_achievement("abyss_gm")
 
 
 func _update_atmosphere() -> void:
@@ -2259,9 +2391,12 @@ func _try_collect_artifact_at_player() -> bool:
 	var collected_shared_id: int = _artifact.shared_id
 	var col: Color = ArtifactData.get_artifact_color(collected_type)
 	_artifact = null
+	_run_artifacts_collected += 1
 	_sfx.play_powerup()
 	_vibrate(45)
 	board_view.spawn_sparks(_player_cell, col, 18)
+	if _run_artifacts_collected >= 10:
+		_try_unlock_achievement("duel_champ")
 
 	if _is_duel and collected_shared_id >= 0:
 		if _duel_is_host:
@@ -2465,6 +2600,7 @@ func _try_collect_coin_at_player() -> bool:
 		board_view.spawn_score_popup(_player_cell + Vector2i(0, -1), Loc.tr_pair("ПРОКЛЯТИЕ →!", "CURSE →!"), Color(1.0, 0.36, 0.22, 1.0))
 
 	_check_and_save_best_score()
+	_check_score_based_board_achievements()
 	_update_atmosphere()
 	if not _is_runner:
 		_check_king_boss_spawn()
@@ -2625,6 +2761,7 @@ func _on_runner_player_stepped() -> void:
 		_runner_highest_world_y = world_y
 		_score += gained_rows * 5
 		_check_and_save_best_score()
+		_check_score_based_board_achievements()
 
 
 func _generate_runner_lookahead_row() -> void:
@@ -3284,6 +3421,7 @@ func _try_kill_phantom_at_player() -> bool:
 	_score += reward
 	_moves_left_for_coin = mini(_moves_left_for_coin + 2, _get_max_moves_without_coin())
 	_check_and_save_best_score()
+	_check_score_based_board_achievements()
 	_update_atmosphere()
 
 	_phantom = null
@@ -3301,8 +3439,12 @@ func _try_kill_phantom_at_player() -> bool:
 	board_view.spawn_score_popup(_player_cell, Loc.tr_pair("+%d +2х!", "+%d +2m!") % reward, col)
 
 	if killed_type == PhantomEnemy.EnemyType.QUEEN:
+		_run_queens_killed += 1
 		_try_unlock_achievement("kill_queen")
+		if _run_queens_killed >= 3:
+			_try_unlock_achievement("shadow_hunter")
 	elif killed_type == PhantomEnemy.EnemyType.KING:
+		_run_kings_killed += 1
 		_sfx.play_expand()
 		_spawn_guaranteed_artifact()
 		board_view.show_arena_banner(
@@ -3310,6 +3452,7 @@ func _try_kill_phantom_at_player() -> bool:
 			Loc.tr_pair("+100 очк. + Руна в награду!", "+100 pts + Bonus Rune!")
 		)
 		_try_unlock_achievement("kill_king")
+	_check_score_based_board_achievements()
 
 	# Дуэль: Пинг-понг врагов! При убийстве враг (случайного типа, кроме Короля) спавнится у соперника!
 	if _is_duel and _opponent_alive:

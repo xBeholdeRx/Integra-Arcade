@@ -25,8 +25,10 @@ var duel_last_ip: String = ""
 
 var unlocked_achievements: Dictionary = {}
 var equipped_skin: String = "classic"
+var equipped_board_theme: String = "dungeon"
 var max_runner_meters: int = 0
 var max_combo_ever: int = 0
+var duel_big_wins: int = 0
 
 
 func load_all() -> void:
@@ -37,6 +39,7 @@ func load_all() -> void:
 	best_score = int(config.get_value("progress", "best_score", 0))
 	max_runner_meters = int(config.get_value("progress", "max_runner_meters", 0))
 	max_combo_ever = int(config.get_value("progress", "max_combo_ever", 0))
+	duel_big_wins = int(config.get_value("progress", "duel_big_wins", 0))
 	sfx_volume = clampf(float(config.get_value("audio", "sfx_volume", 0.8)), 0.0, 1.0)
 	music_volume = clampf(float(config.get_value("audio", "music_volume", 0.55)), 0.0, 1.0)
 	sfx_muted = bool(config.get_value("audio", "sfx_muted", false))
@@ -55,13 +58,15 @@ func load_all() -> void:
 	duel_last_ip = String(config.get_value("network", "duel_last_ip", ""))
 
 	unlocked_achievements.clear()
-	for meta: Dictionary in get_achievements_meta():
+	for meta: Dictionary in get_all_achievements_meta():
 		var aid: String = String(meta.get("id", ""))
 		if bool(config.get_value("achievements", aid, false)):
 			unlocked_achievements[aid] = true
 
 	var saved_skin: String = String(config.get_value("skins", "equipped", "classic"))
 	equipped_skin = saved_skin if is_skin_unlocked(saved_skin) else "classic"
+	var saved_board: String = String(config.get_value("skins", "equipped_board", "dungeon"))
+	equipped_board_theme = saved_board if is_board_theme_unlocked(saved_board) else "dungeon"
 
 	leaderboard.clear()
 	var lb_count: int = clampi(int(config.get_value("leaderboard", "count", 0)), 0, MAX_LEADERBOARD_ENTRIES)
@@ -76,6 +81,7 @@ func save_all() -> void:
 	config.set_value("progress", "best_score", best_score)
 	config.set_value("progress", "max_runner_meters", max_runner_meters)
 	config.set_value("progress", "max_combo_ever", max_combo_ever)
+	config.set_value("progress", "duel_big_wins", duel_big_wins)
 	config.set_value("audio", "sfx_volume", sfx_volume)
 	config.set_value("audio", "music_volume", music_volume)
 	config.set_value("audio", "sfx_muted", sfx_muted)
@@ -90,10 +96,11 @@ func save_all() -> void:
 	config.set_value("controls", "key_restart", key_restart)
 	config.set_value("network", "duel_last_ip", duel_last_ip)
 
-	for meta: Dictionary in get_achievements_meta():
+	for meta: Dictionary in get_all_achievements_meta():
 		var aid: String = String(meta.get("id", ""))
 		config.set_value("achievements", aid, has_achievement(aid))
 	config.set_value("skins", "equipped", equipped_skin)
+	config.set_value("skins", "equipped_board", equipped_board_theme)
 
 	config.set_value("leaderboard", "count", leaderboard.size())
 	for i: int in range(leaderboard.size()):
@@ -200,8 +207,118 @@ static func get_skins_meta() -> Array[Dictionary]:
 	]
 
 
+static func get_board_achievements_meta() -> Array[Dictionary]:
+	return [
+		{
+			"id": "blitz_1500",
+			"board": "obsidian",
+			"ru_title": "Мастер Блица",
+			"en_title": "Blitz Master",
+			"ru_desc": "Набрать 1500 очк. в Блице",
+			"en_desc": "Reach 1500 pts in Blitz",
+		},
+		{
+			"id": "untouchable",
+			"board": "frost",
+			"ru_title": "Неприкасаемый",
+			"en_title": "Untouchable",
+			"ru_desc": "1500 Классика / 3000 Забег без баффов",
+			"en_desc": "1500 Classic / 3000 Runner no buffs",
+		},
+		{
+			"id": "shadow_hunter",
+			"board": "temple",
+			"ru_title": "Охотник на Теней",
+			"en_title": "Shadow Hunter",
+			"ru_desc": "Срубить 3 Чёрных Ферзей за забег",
+			"en_desc": "Capture 3 Black Queens in 1 run",
+		},
+		{
+			"id": "abyss_gm",
+			"board": "astral",
+			"ru_title": "Гроссмейстер Бездны",
+			"en_title": "Abyss Grandmaster",
+			"ru_desc": "3000 очк. и 3 Чёрных Короля за забег",
+			"en_desc": "3000 pts & 3 Black Kings in 1 run",
+		},
+		{
+			"id": "duel_champ",
+			"board": "catacombs",
+			"ru_title": "Чемпион Дуэли",
+			"en_title": "Duel Champion",
+			"ru_desc": "3 победы (отрыв 500+) или 10 баффов",
+			"en_desc": "3 Duel wins by 500+ or 10 buffs/run",
+		},
+	]
+
+
+static func get_all_achievements_meta() -> Array[Dictionary]:
+	var all: Array[Dictionary] = get_achievements_meta()
+	all.append_array(get_board_achievements_meta())
+	return all
+
+
+static func get_board_themes_meta() -> Array[Dictionary]:
+	return [
+		{
+			"id": "dungeon",
+			"achievement": "",
+			"ru_name": "Каменный Склеп",
+			"en_name": "Stone Crypt",
+			"ru_fx": "Классический серый кирпич, мох и тёплые жаровни",
+			"en_fx": "Classic gray dungeon brick, moss & warm braziers",
+			"color": Color(0.84, 0.88, 0.96, 1.0),
+		},
+		{
+			"id": "obsidian",
+			"achievement": "blitz_1500",
+			"ru_name": "Обсидиановая Кузня",
+			"en_name": "Obsidian Forge",
+			"ru_fx": "Вулканический базальт, трещины магмы и багровый огонь",
+			"en_fx": "Volcanic basalt, glowing magma fissures & crimson fire",
+			"color": Color(1.0, 0.44, 0.24, 1.0),
+		},
+		{
+			"id": "frost",
+			"achievement": "untouchable",
+			"ru_name": "Ледяной Склеп",
+			"en_name": "Frost Crypt",
+			"ru_fx": "Морозный гранит, иней на колоннах и синее пламя",
+			"en_fx": "Arctic granite, frosted pillars & glacial blue flames",
+			"color": Color(0.45, 0.88, 1.0, 1.0),
+		},
+		{
+			"id": "temple",
+			"achievement": "shadow_hunter",
+			"ru_name": "Забытый Храм",
+			"en_name": "Forgotten Temple",
+			"ru_fx": "Античный песчаник, золотой фриз, лианы и золотой огонь",
+			"en_fx": "Ancient sandstone, gilded frieze, vines & solar fire",
+			"color": Color(1.0, 0.84, 0.32, 1.0),
+		},
+		{
+			"id": "astral",
+			"achievement": "abyss_gm",
+			"ru_name": "Астральный Алтарь",
+			"en_name": "Astral Altar",
+			"ru_fx": "Аспидный камень, звёздные руны и аметистовое пламя",
+			"en_fx": "Indigo slate, starlit runes & amethyst braziers",
+			"color": Color(0.82, 0.48, 1.0, 1.0),
+		},
+		{
+			"id": "catacombs",
+			"achievement": "duel_champ",
+			"ru_name": "Затопленные Катакомбы",
+			"en_name": "Sunken Catacombs",
+			"ru_fx": "Изумрудный сланец, светящийся мох и бирюзовые огни",
+			"en_fx": "Emerald slate, luminous moss & turquoise marsh flames",
+			"color": Color(0.32, 0.94, 0.72, 1.0),
+		},
+	]
+
+
 static func get_achievement_meta(id: String) -> Dictionary:
-	for meta: Dictionary in get_achievements_meta():
+	for meta: Dictionary in get_all_achievements_meta():
 		if String(meta.get("id", "")) == id:
 			return meta
 	return {}
@@ -210,6 +327,13 @@ static func get_achievement_meta(id: String) -> Dictionary:
 static func get_skin_meta(skin_id: String) -> Dictionary:
 	for meta: Dictionary in get_skins_meta():
 		if String(meta.get("id", "")) == skin_id:
+			return meta
+	return {}
+
+
+static func get_board_theme_meta(theme_id: String) -> Dictionary:
+	for meta: Dictionary in get_board_themes_meta():
+		if String(meta.get("id", "")) == theme_id:
 			return meta
 	return {}
 
@@ -236,6 +360,18 @@ func get_unlocked_count() -> int:
 	return count
 
 
+func get_board_unlocked_count() -> int:
+	var count: int = 0
+	for meta: Dictionary in get_board_achievements_meta():
+		if has_achievement(String(meta.get("id", ""))):
+			count += 1
+	return count
+
+
+func get_total_unlocked_count() -> int:
+	return get_unlocked_count() + get_board_unlocked_count()
+
+
 func is_skin_unlocked(skin_id: String) -> bool:
 	if skin_id == "classic":
 		return true
@@ -252,6 +388,26 @@ func equip_skin(skin_id: String) -> bool:
 	if not is_skin_unlocked(skin_id):
 		return false
 	equipped_skin = skin_id
+	save_all()
+	return true
+
+
+func is_board_theme_unlocked(theme_id: String) -> bool:
+	if theme_id == "dungeon":
+		return true
+	var meta: Dictionary = get_board_theme_meta(theme_id)
+	if meta.is_empty():
+		return false
+	var req_ach: String = String(meta.get("achievement", ""))
+	if req_ach.is_empty():
+		return true
+	return has_achievement(req_ach)
+
+
+func equip_board_theme(theme_id: String) -> bool:
+	if not is_board_theme_unlocked(theme_id):
+		return false
+	equipped_board_theme = theme_id
 	save_all()
 	return true
 
