@@ -106,16 +106,18 @@ func compute_attack_cells(wall_cells: Array[Vector2i], board_size: int) -> Array
 				if ChessRules.is_inside_board(nb, board_size) and not wall_cells.has(nb):
 					cells.append(nb)
 		EnemyType.PAWN:
-			# Пешка бьёт по диагонали вперёд (вверх) и наступает на клетку прямо перед собой
-			var forward: Vector2i = cell + Vector2i(0, -1)
-			if ChessRules.is_inside_board(forward, board_size) and not wall_cells.has(forward):
-				cells.append(forward)
+			# Как в настоящих шахматах: Пешка бьёт строго по диагонали вперёд (вверх),
+			# а ходит прямо на 1 клетку вперёд (если путь свободен).
 			for dx: int in [-1, 1]:
 				var diag: Vector2i = cell + Vector2i(dx, -1)
 				if ChessRules.is_inside_board(diag, board_size) and not wall_cells.has(diag):
 					cells.append(diag)
 	attack_cells = cells
 	return attack_cells
+
+
+func can_capture_cell(target_cell: Vector2i) -> bool:
+	return attack_cells.has(target_cell)
 
 
 func pick_next_move_cell(
@@ -127,7 +129,7 @@ func pick_next_move_cell(
 ) -> Vector2i:
 	if enemy_type == EnemyType.PAWN:
 		var up: Vector2i = cell + Vector2i(0, -1)
-		if ChessRules.is_inside_board(up, board_size) and not wall_cells.has(up):
+		if ChessRules.is_inside_board(up, board_size) and not wall_cells.has(up) and up != player_cell:
 			return up
 		return cell
 
@@ -173,13 +175,21 @@ func pick_next_move_cell(
 	if clean.is_empty():
 		return cell
 
-	# Предпочитаем клетки на комфортной дистанции (2..4 клетки от игрока), чтобы призрак активно преследовал, но не прыгал вплотную без шансов
+	# Шахматная охота: предпочитаем ход, который ставит игрока под удар ("шах") с дистанции >= 2,
+	# либо сокращает дистанцию до комфортных 2..4 клеток!
+	var threatening: Array[Vector2i] = []
 	var preferred: Array[Vector2i] = []
 	for c: Vector2i in clean:
 		var dist: int = absi(c.x - player_cell.x) + absi(c.y - player_cell.y)
-		if dist >= 2 and dist <= 5:
+		if dist >= 2:
+			var next_attacks: Array[Vector2i] = ChessRules.get_valid_moves(c, piece_type, wall_cells, board_size)
+			if next_attacks.has(player_cell):
+				threatening.append(c)
+		if dist >= 2 and dist <= 4:
 			preferred.append(c)
 
+	if not threatening.is_empty() and rng.randf() < 0.68:
+		return threatening[rng.randi_range(0, threatening.size() - 1)]
 	if not preferred.is_empty():
 		return preferred[rng.randi_range(0, preferred.size() - 1)]
 	return clean[rng.randi_range(0, clean.size() - 1)]

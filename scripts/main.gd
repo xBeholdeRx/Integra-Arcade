@@ -2788,8 +2788,9 @@ func _spawn_runner_hazard() -> void:
 			_wave_step_index = -1
 			_wave_burning_cells.clear()
 			_hazard_phase = HazardPhase.WAVE_TELEGRAPH
-			_current_warning_duration = _active_wave.telegraph_duration
-			_hazard_timer = _active_wave.telegraph_duration
+			var runner_telegraph: float = maxf(_active_wave.telegraph_duration, WaveAttack.MIN_TELEGRAPH_DURATION)
+			_current_warning_duration = runner_telegraph
+			_hazard_timer = runner_telegraph
 			board_view.set_wave_visuals(
 				_active_wave.get_upcoming_cells(1),
 				_active_wave.get_step_cells(0),
@@ -3182,8 +3183,9 @@ func _spawn_rolling_wave() -> void:
 	_wave_step_index = -1
 	_wave_burning_cells.clear()
 	_hazard_phase = HazardPhase.WAVE_TELEGRAPH
-	_current_warning_duration = _active_wave.telegraph_duration
-	_hazard_timer = _active_wave.telegraph_duration
+	var wave_telegraph: float = maxf(_active_wave.telegraph_duration, WaveAttack.MIN_TELEGRAPH_DURATION)
+	_current_warning_duration = wave_telegraph
+	_hazard_timer = wave_telegraph
 	board_view.set_wave_visuals(
 		_active_wave.get_upcoming_cells(1),
 		_active_wave.get_step_cells(0),
@@ -3233,7 +3235,7 @@ func _advance_rolling_wave() -> void:
 	if _settings.screen_shake and _wave_step_index == 0:
 		board_view.trigger_shake(2.5, 0.12)
 
-	_hazard_timer = _active_wave.step_interval
+	_hazard_timer = maxf(_active_wave.step_interval, WaveAttack.MIN_STEP_INTERVAL)
 	danger_bar.value = float(_wave_step_index + 1) / float(maxi(_active_wave.step_count(), 1))
 	_update_timer_label()
 	_send_duel_snapshot()
@@ -3687,25 +3689,21 @@ func _resolve_phantom_turn() -> void:
 				_refresh_state(false)
 				return
 
-	var hit_cells: Array[Vector2i] = _phantom.attack_cells.duplicate()
-	if hit_cells.has(_player_cell):
+	# Настоящий шахматный ход и взятие: если игрок стоит под боем — фигура ПЕРЕХОДИТ на клетку игрока и рубит его!
+	if _phantom.can_capture_cell(_player_cell):
 		if _try_consume_shield(Loc.tr_pair("ЩИТ!", "SHIELD!")):
-			board_view.flash_strike(hit_cells, false)
 			_reset_phantom_timer()
 			_sync_phantom_visuals()
 			_refresh_state(false)
 			_send_duel_snapshot()
 			return
-		_trigger_game_over(hit_cells, Loc.tr_pair("Атакован: %s!", "Slain by: %s!") % PhantomEnemy.get_enemy_name(_phantom.enemy_type))
+		var capture_cell: Vector2i = _player_cell
+		_phantom.cell = capture_cell
+		_phantom.attack_cells.clear()
+		_sync_phantom_visuals()
+		var cap_cells: Array[Vector2i] = [capture_cell]
+		_trigger_game_over(cap_cells, Loc.tr_pair("Срублен: %s!", "Captured by: %s!") % PhantomEnemy.get_enemy_name(_phantom.enemy_type))
 		return
-
-	if _phantom.enemy_type == PhantomEnemy.EnemyType.PAWN:
-		_sfx.play_wave_tick(1)
-	else:
-		_sfx.play_strike()
-		board_view.flash_strike(hit_cells, false)
-		if _settings.screen_shake:
-			board_view.trigger_shake(2.8, 0.12)
 
 	var blocked: Array[Vector2i] = []
 	for coin: CoinData in _coins:
@@ -3713,11 +3711,23 @@ func _resolve_phantom_turn() -> void:
 	if _artifact != null:
 		blocked.append(_artifact.cell)
 
+	var prev_cell: Vector2i = _phantom.cell
 	var next_cell: Vector2i = _phantom.pick_next_move_cell(_get_blocked_cells(), blocked, _player_cell, _board_size, _rng)
 	_phantom.cell = next_cell
 
+	if next_cell != prev_cell:
+		match _phantom.enemy_type:
+			PhantomEnemy.EnemyType.KNIGHT:
+				_sfx.play_move(ChessRules.PieceType.KNIGHT)
+			PhantomEnemy.EnemyType.BISHOP:
+				_sfx.play_move(ChessRules.PieceType.BISHOP)
+			PhantomEnemy.EnemyType.PAWN:
+				_sfx.play_wave_tick(1)
+			_:
+				_sfx.play_move(ChessRules.PieceType.ROOK)
+
 	if _phantom.enemy_type == PhantomEnemy.EnemyType.PAWN and _phantom.cell.y == 0:
-		# Превращение Пешки в Призрачного Ферзя на верхней грани!
+		# Превращение Пешки в Чёрного Ферзя на верхней грани!
 		_phantom.enemy_type = PhantomEnemy.EnemyType.QUEEN
 		_phantom.attack_duration = PhantomEnemy.QUEEN_ATTACK_INTERVAL
 		_phantom.attack_timer = PhantomEnemy.QUEEN_ATTACK_INTERVAL
@@ -3726,7 +3736,7 @@ func _resolve_phantom_turn() -> void:
 		board_view.spawn_sparks(_phantom.cell, Color(1.0, 0.24, 0.56, 1.0), 22)
 		board_view.show_arena_banner(
 			Loc.tr_pair("ПЕШКА → ФЕРЗЬ!", "PAWN → QUEEN!"),
-			Loc.tr_pair("Атаки каждые 0.8с — сруби её!", "Strikes every 0.8s — capture it!")
+			Loc.tr_pair("Ходит каждые 0.8с — сруби её!", "Moves every 0.8s — capture it!")
 		)
 	else:
 		_reset_phantom_timer()

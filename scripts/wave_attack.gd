@@ -4,11 +4,14 @@ extends RefCounted
 ## Модель волновой атаки, проходящей по арене постепенно — шаг за шагом (клетка за клеткой).
 ## steps — массив шагов, где каждый шаг хранит Array[Vector2i] клеток, загорающихся одновременно.
 
+const MIN_TELEGRAPH_DURATION: float = 1.0
+const MIN_STEP_INTERVAL: float = 0.4
+
 var wave_name: String = "Волна"
 var steps: Array = []
 var direction: Vector2i = Vector2i.ZERO
-var telegraph_duration: float = 0.85
-var step_interval: float = 0.24
+var telegraph_duration: float = 1.2
+var step_interval: float = 0.45
 
 
 func is_empty() -> bool:

@@ -219,6 +219,7 @@ static func _merge_danger_cells(a: Array[Vector2i], b: Array[Vector2i]) -> Array
 
 
 ## Генерирует волновую атаку (строго по 1 клетке за шаг), доступную с 250+ очков (в Блице — с 0 на макс. скорости).
+## Минимальная задержка перед выпуском волны: 1.0с; минимальный шаг взрывов: 0.4с.
 static func generate_wave_attack(
 	rng: RandomNumberGenerator,
 	player_cell: Vector2i,
@@ -229,12 +230,12 @@ static func generate_wave_attack(
 ) -> WaveAttack:
 	var wave: WaveAttack = WaveAttack.new()
 	if is_blitz:
-		wave.telegraph_duration = 0.65
-		wave.step_interval = 0.15
+		wave.telegraph_duration = WaveAttack.MIN_TELEGRAPH_DURATION
+		wave.step_interval = WaveAttack.MIN_STEP_INTERVAL
 	else:
 		var speed_steps: int = floori(float(maxi(score - WAVE_UNLOCK_SCORE, 0)) / 150.0)
-		wave.telegraph_duration = maxf(0.65, 0.85 - float(speed_steps) * 0.03)
-		wave.step_interval = maxf(0.15, 0.24 - float(speed_steps) * 0.015)
+		wave.telegraph_duration = maxf(WaveAttack.MIN_TELEGRAPH_DURATION, 1.35 - float(speed_steps) * 0.05)
+		wave.step_interval = maxf(WaveAttack.MIN_STEP_INTERVAL, 0.55 - float(speed_steps) * 0.025)
 
 	var kinds: Array[String] = ["row", "col", "diag"]
 	if is_blitz or score >= 500:

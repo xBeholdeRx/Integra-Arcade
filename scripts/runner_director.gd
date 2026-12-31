@@ -290,8 +290,8 @@ static func generate_simple_wave(
 	board_size: int = RUNNER_BOARD_SIZE
 ) -> WaveAttack:
 	var wave: WaveAttack = WaveAttack.new()
-	wave.telegraph_duration = 0.85
-	wave.step_interval = 0.21
+	wave.telegraph_duration = maxf(WaveAttack.MIN_TELEGRAPH_DURATION, 1.15)
+	wave.step_interval = maxf(WaveAttack.MIN_STEP_INTERVAL, 0.42)
 
 	var horizontal: bool = rng.randf() < 0.65
 	if horizontal:

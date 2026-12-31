@@ -1273,24 +1273,43 @@ func _on_world_drawer_draw() -> void:
 			_draw_corner_brackets(d, lpos, 1.0, 7.0, Color(1.0, 0.92, 0.42, lp))
 			d.draw_rect(Rect2(lc.x - 5.0, lc.y - 1.0, 10.0, 2.0), Color(1.0, 0.96, 0.65, lp), true)
 			d.draw_rect(Rect2(lc.x - 1.0, lc.y - 5.0, 2.0, 10.0), Color(1.0, 0.96, 0.65, lp), true)
-	elif _phantom_active and not _phantom_attack_cells.is_empty():
-		var p_urgent: float = 1.0 if _phantom_progress < 0.7 else (0.72 + 0.28 * sin(_anim_time * 26.0))
-		var p_charge: float = roundf(lerpf(4.0, float(TILE_SIZE - 8), _phantom_progress))
-		var p_col_bg: Color = Color(0.76, 0.08, 0.34, 0.18)
-		var p_col_fill: Color = Color(0.95, 0.16, 0.44, (0.22 + 0.34 * _phantom_progress) * p_urgent)
-		var p_col_border: Color = Color(1.0, 0.32, 0.56, (0.50 + 0.45 * _phantom_progress) * p_urgent)
+	elif _phantom_active:
+		# Настоящие шахматные угрозы (без «лазерных лучей»):
+		# - Контролируемые клетки отмечены аккуратными тактическими уголками угрозы.
+		# - Если игрок стоит под боем ("ШАХ"), на клетке игрока мигает прицел взятия + пунктирная линия атаки!
+		var player_in_check: bool = (not _is_game_over) and _phantom_attack_cells.has(_player_cell)
+		var check_pulse: float = 0.65 + 0.35 * sin(_anim_time * (18.0 if _phantom_progress > 0.6 else 10.0))
+
+		if _phantom_type == PhantomEnemy.EnemyType.PAWN and not _is_game_over:
+			var march_cell: Vector2i = _phantom_cell + Vector2i(0, -1)
+			if ChessRules.is_inside_board(march_cell, _board_size) and not _wall_cells.has(march_cell) and march_cell != _player_cell:
+				_draw_wave_chevron(d, _cell_to_board_center(march_cell), Vector2i(0, -1), Color(1.0, 0.78, 0.42, 0.72))
+
 		for pcell: Vector2i in _phantom_attack_cells:
 			var ppos: Vector2 = _cell_to_board_pos(pcell)
-			var pcenter: Vector2 = _cell_to_board_center(pcell)
-			d.draw_rect(Rect2(ppos.x + 1.0, ppos.y + 1.0, 30.0, 30.0), p_col_bg, true)
-			d.draw_rect(
-				Rect2(roundf(pcenter.x - p_charge * 0.5), roundf(pcenter.y - p_charge * 0.5), p_charge, p_charge),
-				p_col_fill,
-				true
-			)
-			d.draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), p_col_border, false, 1.0)
-			if _phantom_type == PhantomEnemy.EnemyType.PAWN and pcell == _phantom_cell + Vector2i(0, -1):
-				_draw_wave_chevron(d, pcenter, Vector2i(0, -1), Color(1.0, 0.80, 0.45, 0.95))
+			if pcell == _player_cell and player_in_check:
+				var danger_a: float = (0.28 + 0.34 * _phantom_progress) * check_pulse
+				d.draw_rect(Rect2(ppos.x + 1.0, ppos.y + 1.0, 30.0, 30.0), Color(0.96, 0.12, 0.24, danger_a), true)
+				d.draw_rect(Rect2(ppos.x + 1.0, ppos.y + 1.0, 30.0, 30.0), Color(1.0, 0.28, 0.34, 0.96 * check_pulse), false, 2.0)
+				_draw_corner_brackets(d, ppos, 3.0, 6.0, Color(1.0, 0.84, 0.36, 0.95 * check_pulse))
+			else:
+				d.draw_rect(Rect2(ppos.x + 2.0, ppos.y + 2.0, 28.0, 28.0), Color(0.76, 0.12, 0.26, 0.10), true)
+				var pip_col: Color = Color(0.96, 0.30, 0.42, 0.46 + 0.22 * _phantom_progress)
+				d.draw_rect(Rect2(ppos.x + 3.0, ppos.y + 3.0, 2.0, 2.0), pip_col, true)
+				d.draw_rect(Rect2(ppos.x + 27.0, ppos.y + 3.0, 2.0, 2.0), pip_col, true)
+				d.draw_rect(Rect2(ppos.x + 3.0, ppos.y + 27.0, 2.0, 2.0), pip_col, true)
+				d.draw_rect(Rect2(ppos.x + 27.0, ppos.y + 27.0, 2.0, 2.0), pip_col, true)
+
+		if player_in_check:
+			var from_pt: Vector2 = _cell_to_board_center(_phantom_cell) + _phantom_dash_offset
+			var to_pt: Vector2 = _cell_to_board_center(_player_cell)
+			var dist_px: float = from_pt.distance_to(to_pt)
+			var dot_count: int = clampi(int(dist_px / 9.0), 3, 24)
+			var line_col: Color = Color(1.0, 0.32, 0.36, (0.55 + 0.40 * _phantom_progress) * check_pulse)
+			for di: int in range(1, dot_count):
+				var t: float = float(di) / float(dot_count)
+				var pt: Vector2 = from_pt.lerp(to_pt, t)
+				d.draw_rect(Rect2(roundf(pt.x - 1.5), roundf(pt.y - 1.5), 3.0, 3.0), line_col, true)
 
 	# 5а3. Ударная волна приземления Чёрного Короля по соседним клеткам
 	for kt: Vector2i in _king_wave_trail:
@@ -1517,48 +1536,51 @@ func _on_world_drawer_draw() -> void:
 				d.draw_rect(Rect2(g_pos.x, g_pos.y - 3.0, 1.0, 6.0), Color(0.95, 0.60, 1.0, g_ratio * 0.65), true)
 
 	# 11. Контактная тень + аура скина + фигура игрока + живые блики/орбиты скина!
+	# Если вражеская фигура срубила игрока и заняла его клетку — белая фигура убрана с доски (как в шахматах!).
+	var captured_by_enemy: bool = _is_game_over and _phantom_active and _phantom_cell == _player_cell
 	var player_visual: Vector2 = _cell_to_board_center(_player_cell) + _player_dash_offset
 	var idle_bob: float = 0.0 if _is_game_over else (0.0 if sin(_anim_time * 3.4) < 0.35 else -1.0)
-	d.draw_rect(
-		Rect2(roundf(player_visual.x - 11.0), roundf(player_visual.y + 11.0), 22.0, 4.0),
-		Color(0.01, 0.01, 0.025, 0.58),
-		true
-	)
-	d.draw_rect(
-		Rect2(roundf(player_visual.x - 9.0), roundf(player_visual.y + 12.0), 18.0, 3.0),
-		Color(0.0, 0.0, 0.015, 0.42),
-		true
-	)
-	if not _is_game_over:
-		_draw_skin_under_fx(d, player_visual)
-	if _player_piece == ChessRules.PieceType.QUEEN and not _is_game_over:
-		var qglow: float = 0.24 + 0.12 * sin(_anim_time * 8.0)
+	if not captured_by_enemy:
 		d.draw_rect(
-			Rect2(roundf(player_visual.x - 15.0), roundf(player_visual.y - 15.0), 30.0, 30.0),
-			Color(1.0, 0.84, 0.28, qglow),
+			Rect2(roundf(player_visual.x - 11.0), roundf(player_visual.y + 11.0), 22.0, 4.0),
+			Color(0.01, 0.01, 0.025, 0.58),
 			true
 		)
-	var piece_tex: Texture2D = _tex_pieces.get(_player_piece) as Texture2D
-	if piece_tex != null:
-		var draw_size: float = float(TILE_SIZE) * _piece_scale
-		var top_left: Vector2 = Vector2(
-			roundf(player_visual.x - draw_size * 0.5),
-			roundf(player_visual.y - draw_size * 0.5 + idle_bob)
+		d.draw_rect(
+			Rect2(roundf(player_visual.x - 9.0), roundf(player_visual.y + 12.0), 18.0, 3.0),
+			Color(0.0, 0.0, 0.015, 0.42),
+			true
 		)
-		var tint: Color = Color(1.0, 0.32, 0.32, 1.0) if _is_game_over else Color.WHITE
-		d.draw_texture_rect(piece_tex, Rect2(top_left.x, top_left.y, draw_size, draw_size), false, tint)
-	if not _is_game_over:
-		_draw_skin_over_fx(d, player_visual, idle_bob)
-	if _has_shield and not _is_game_over:
-		var sa: float = 0.72 + 0.25 * sin(_anim_time * 6.5)
-		var scol: Color = Color(0.32, 0.86, 1.0, sa)
-		_draw_corner_brackets(
-			d,
-			Vector2(player_visual.x - 16.0, player_visual.y - 16.0),
-			1.0,
-			5.0,
-			scol
-		)
+		if not _is_game_over:
+			_draw_skin_under_fx(d, player_visual)
+		if _player_piece == ChessRules.PieceType.QUEEN and not _is_game_over:
+			var qglow: float = 0.24 + 0.12 * sin(_anim_time * 8.0)
+			d.draw_rect(
+				Rect2(roundf(player_visual.x - 15.0), roundf(player_visual.y - 15.0), 30.0, 30.0),
+				Color(1.0, 0.84, 0.28, qglow),
+				true
+			)
+		var piece_tex: Texture2D = _tex_pieces.get(_player_piece) as Texture2D
+		if piece_tex != null:
+			var draw_size: float = float(TILE_SIZE) * _piece_scale
+			var top_left: Vector2 = Vector2(
+				roundf(player_visual.x - draw_size * 0.5),
+				roundf(player_visual.y - draw_size * 0.5 + idle_bob)
+			)
+			var tint: Color = Color(1.0, 0.32, 0.32, 1.0) if _is_game_over else Color.WHITE
+			d.draw_texture_rect(piece_tex, Rect2(top_left.x, top_left.y, draw_size, draw_size), false, tint)
+		if not _is_game_over:
+			_draw_skin_over_fx(d, player_visual, idle_bob)
+		if _has_shield and not _is_game_over:
+			var sa: float = 0.72 + 0.25 * sin(_anim_time * 6.5)
+			var scol: Color = Color(0.32, 0.86, 1.0, sa)
+			_draw_corner_brackets(
+				d,
+				Vector2(player_visual.x - 16.0, player_visual.y - 16.0),
+				1.0,
+				5.0,
+				scol
+			)
 
 	# 13. Искры-частицы и обсидиановые осколки срубленных врагов
 	for sp: Dictionary in _sparks:
