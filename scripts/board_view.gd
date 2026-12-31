@@ -60,9 +60,24 @@ var _runner_next_pits: Array[Vector2i] = []
 var _coins: Array[CoinData] = []
 var _artifact: ArtifactData
 var _has_shield: bool = false
+var _shield_timer: float = 0.0
 var _slow_active: bool = false
 var _teleport_targeting: bool = false
 var _fire_curse_active: bool = false
+var _player_cooldown_ratio: float = 0.0
+
+var _pvp_rival_active: bool = false
+var _pvp_rival_cell: Vector2i = Vector2i(-1, -1)
+var _pvp_rival_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
+var _pvp_rival_shield: bool = false
+var _pvp_rival_shield_timer: float = 0.0
+var _pvp_rival_queen: bool = false
+var _pvp_rival_cooldown_ratio: float = 0.0
+var _pvp_rival_dash_offset: Vector2 = Vector2.ZERO
+var _pvp_rival_tween: Tween
+var _pvp_top_status_text: String = ""
+var _pvp_top_status_color: Color = Color(0.78, 0.44, 1.0, 1.0)
+var _base_view_scale: float = 1.0
 var _current_skin: String = "classic"
 var _current_board_theme: String = "dungeon"
 var _warning_cells: Array[Vector2i] = []
@@ -281,7 +296,9 @@ func trigger_wall_drop_anim() -> void:
 
 func _recompute_board_metrics() -> void:
 	_board_pixel_size = _board_size * TILE_SIZE
-	var pad: float = float(MAX_ARENA_PIXELS - _board_pixel_size) * 0.5
+	var fit_scale: float = minf(1.0, float(MAX_ARENA_PIXELS) / float(maxi(_board_pixel_size, 1)))
+	scale = Vector2(_base_view_scale * fit_scale, _base_view_scale * fit_scale)
+	var pad: float = maxf(0.0, float(MAX_ARENA_PIXELS - _board_pixel_size) * 0.5)
 	_board_offset = Vector2(floorf(pad), floorf(pad))
 	if _clip_box != null:
 		_clip_box.position = _board_offset
@@ -407,8 +424,9 @@ func _process(delta: float) -> void:
 
 func set_layout(pos: Vector2, view_scale: float, interactive: bool) -> void:
 	_base_position = pos
+	_base_view_scale = view_scale
 	position = pos
-	scale = Vector2(view_scale, view_scale)
+	_recompute_board_metrics()
 	_is_interactive = interactive
 	if not _is_interactive:
 		_hovered_cell = Vector2i(-1, -1)
@@ -567,12 +585,90 @@ func set_warning_progress(progress: float) -> void:
 	_redraw_all()
 
 
-func set_artifact_and_buffs(artifact: ArtifactData, has_shield: bool, slow_active: bool, teleport_targeting: bool = false) -> void:
+func set_artifact_and_buffs(
+	artifact: ArtifactData,
+	has_shield: bool,
+	slow_active: bool,
+	teleport_targeting: bool = false,
+	shield_timer: float = 0.0,
+	player_cooldown_ratio: float = 0.0
+) -> void:
 	_artifact = artifact
 	_has_shield = has_shield
+	_shield_timer = shield_timer
 	_slow_active = slow_active
 	_teleport_targeting = teleport_targeting
+	_player_cooldown_ratio = clampf(player_cooldown_ratio, 0.0, 1.0)
 	_redraw_all()
+
+
+func set_pvp_top_status(text: String, accent_color: Color = Color(0.78, 0.44, 1.0, 1.0)) -> void:
+	_pvp_top_status_text = text
+	_pvp_top_status_color = accent_color
+	_redraw_all()
+
+
+func set_pvp_rival(
+	active: bool,
+	cell: Vector2i,
+	piece: ChessRules.PieceType,
+	has_shield: bool = false,
+	shield_timer: float = 0.0,
+	queen_active: bool = false,
+	cooldown_ratio: float = 0.0
+) -> void:
+	var was_active: bool = _pvp_rival_active
+	var prev_cell: Vector2i = _pvp_rival_cell
+	var prev_visual: Vector2 = _cell_to_board_center(_pvp_rival_cell) + _pvp_rival_dash_offset
+
+	_pvp_rival_active = active
+	_pvp_rival_cell = cell
+	_pvp_rival_piece = piece
+	_pvp_rival_shield = has_shield
+	_pvp_rival_shield_timer = shield_timer
+	_pvp_rival_queen = queen_active
+	_pvp_rival_cooldown_ratio = clampf(cooldown_ratio, 0.0, 1.0)
+
+	if not active:
+		if _pvp_rival_tween != null and _pvp_rival_tween.is_running():
+			_pvp_rival_tween.kill()
+		_pvp_rival_dash_offset = Vector2.ZERO
+		_redraw_all()
+		return
+
+	var target_center: Vector2 = _cell_to_board_center(_pvp_rival_cell)
+	if not was_active:
+		if _pvp_rival_tween != null and _pvp_rival_tween.is_running():
+			_pvp_rival_tween.kill()
+		_pvp_rival_dash_offset = Vector2.ZERO
+	elif cell != prev_cell:
+		var etype: PhantomEnemy.EnemyType = _piece_to_enemy_type(piece)
+		_spawn_phantom_afterimages(prev_visual, target_center, etype)
+		if _pvp_rival_tween != null and _pvp_rival_tween.is_running():
+			_pvp_rival_tween.kill()
+		_pvp_rival_dash_offset = prev_visual - target_center
+		_pvp_rival_tween = create_tween()
+		_pvp_rival_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_pvp_rival_tween.tween_method(_set_pvp_rival_dash_offset, _pvp_rival_dash_offset, Vector2.ZERO, 0.11)
+	elif _pvp_rival_tween == null or not _pvp_rival_tween.is_running():
+		_pvp_rival_dash_offset = Vector2.ZERO
+	_redraw_all()
+
+
+func _set_pvp_rival_dash_offset(offset: Vector2) -> void:
+	_pvp_rival_dash_offset = offset
+	_redraw_all()
+
+
+static func _piece_to_enemy_type(piece: ChessRules.PieceType) -> PhantomEnemy.EnemyType:
+	match piece:
+		ChessRules.PieceType.BISHOP:
+			return PhantomEnemy.EnemyType.BISHOP
+		ChessRules.PieceType.KNIGHT:
+			return PhantomEnemy.EnemyType.KNIGHT
+		ChessRules.PieceType.QUEEN:
+			return PhantomEnemy.EnemyType.QUEEN
+	return PhantomEnemy.EnemyType.ROOK
 
 
 func set_echo_preview(cells: Array[Vector2i]) -> void:
@@ -763,10 +859,10 @@ func set_king_wave_visuals(
 	_redraw_all()
 
 
-func show_arena_banner(title: String, subtitle: String) -> void:
+func show_arena_banner(title: String, subtitle: String, duration: float = 1.5) -> void:
 	_banner_title = title
 	_banner_subtitle = subtitle
-	_banner_duration = 1.5
+	_banner_duration = maxf(duration, 0.35)
 	_banner_time = _banner_duration
 	_redraw_all()
 
@@ -1358,7 +1454,7 @@ func _on_world_drawer_draw() -> void:
 			var mpos: Vector2 = _cell_to_board_pos(move_cell)
 			var has_matching_coin: bool = _has_matching_coin_at(move_cell)
 			var has_artifact: bool = (_artifact != null and _artifact.cell == move_cell)
-			var has_phantom: bool = (_phantom_active and _phantom_cell == move_cell)
+			var has_phantom: bool = (_phantom_active and _phantom_cell == move_cell) or (_pvp_rival_active and _pvp_rival_cell == move_cell)
 			var is_danger: bool = (
 				_warning_cells.has(move_cell)
 				or _wave_next_cells.has(move_cell)
@@ -1514,6 +1610,31 @@ func _on_world_drawer_draw() -> void:
 		var bar_ratio: float = (1.0 - _phantom_progress) if (_phantom_type == PhantomEnemy.EnemyType.KING and _king_phase == 2) else _phantom_progress
 		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, roundf(24.0 * bar_ratio), 3.0), bar_col, true)
 
+	# 9г. Соперник в режиме ПвП Арена 12×12 (Чёрная фигура сверху, со своим щитом/Ферзём и кд, без подсказки его ходов!)
+	if _pvp_rival_active and ChessRules.is_inside_board(_pvp_rival_cell, _board_size):
+		var rv_visual: Vector2 = _cell_to_board_center(_pvp_rival_cell) + _pvp_rival_dash_offset
+		var rv_tl: Vector2 = Vector2(rv_visual.x - 16.0, rv_visual.y - 16.0)
+		var rv_bob: float = sin(_anim_time * 4.8 + 1.5) * 1.1
+		d.draw_rect(
+			Rect2(roundf(rv_visual.x - 11.0), roundf(rv_visual.y + 11.0), 22.0, 4.0),
+			Color(0.01, 0.01, 0.025, 0.56),
+			true
+		)
+		if _pvp_rival_queen:
+			var rqg: float = 0.24 + 0.12 * sin(_anim_time * 8.0)
+			d.draw_rect(Rect2(roundf(rv_visual.x - 15.0), roundf(rv_visual.y - 15.0), 30.0, 30.0), Color(1.0, 0.78, 0.24, rqg), true)
+		else:
+			var r_aura: float = 0.18 + 0.10 * sin(_anim_time * 7.0)
+			d.draw_rect(Rect2(rv_tl.x + 3.0, rv_tl.y + 3.0, 26.0, 26.0), Color(0.95, 0.20, 0.26, r_aura), true)
+		var rv_tex: Texture2D = _tex_enemies.get(_piece_to_enemy_type(_pvp_rival_piece)) as Texture2D
+		if rv_tex != null:
+			d.draw_texture_rect(rv_tex, Rect2(rv_tl.x, rv_tl.y + rv_bob - 1.0, float(TILE_SIZE), float(TILE_SIZE)), false)
+		if _pvp_rival_shield:
+			_draw_shield_dome(d, rv_visual + Vector2(0.0, rv_bob * 0.4), _pvp_rival_shield_timer)
+		if _pvp_rival_cooldown_ratio > 0.02:
+			d.draw_rect(Rect2(rv_tl.x + 5.0, rv_tl.y + 27.0, 22.0, 3.0), Color(0.05, 0.04, 0.08, 0.90), true)
+			d.draw_rect(Rect2(rv_tl.x + 5.0, rv_tl.y + 27.0, roundf(22.0 * (1.0 - _pvp_rival_cooldown_ratio)), 3.0), Color(1.0, 0.36, 0.36, 0.95), true)
+
 	# 10. Призрачный шлейф рывка игрока (уникальный остаточный след для каждого скина!)
 	for ghost: Dictionary in _afterimages:
 		var g_ratio: float = clampf(float(ghost["life"]) / float(ghost["max_life"]), 0.0, 1.0)
@@ -1537,7 +1658,7 @@ func _on_world_drawer_draw() -> void:
 
 	# 11. Контактная тень + аура скина + фигура игрока + живые блики/орбиты скина!
 	# Если вражеская фигура срубила игрока и заняла его клетку — белая фигура убрана с доски (как в шахматах!).
-	var captured_by_enemy: bool = _is_game_over and _phantom_active and _phantom_cell == _player_cell
+	var captured_by_enemy: bool = _is_game_over and ((_phantom_active and _phantom_cell == _player_cell) or (_pvp_rival_active and _pvp_rival_cell == _player_cell))
 	var player_visual: Vector2 = _cell_to_board_center(_player_cell) + _player_dash_offset
 	var idle_bob: float = 0.0 if _is_game_over else (0.0 if sin(_anim_time * 3.4) < 0.35 else -1.0)
 	if not captured_by_enemy:
@@ -1572,15 +1693,10 @@ func _on_world_drawer_draw() -> void:
 		if not _is_game_over:
 			_draw_skin_over_fx(d, player_visual, idle_bob)
 		if _has_shield and not _is_game_over:
-			var sa: float = 0.72 + 0.25 * sin(_anim_time * 6.5)
-			var scol: Color = Color(0.32, 0.86, 1.0, sa)
-			_draw_corner_brackets(
-				d,
-				Vector2(player_visual.x - 16.0, player_visual.y - 16.0),
-				1.0,
-				5.0,
-				scol
-			)
+			_draw_shield_dome(d, player_visual + Vector2(0.0, idle_bob * 0.4), _shield_timer)
+		if _player_cooldown_ratio > 0.02 and not _is_game_over:
+			d.draw_rect(Rect2(roundf(player_visual.x - 11.0), roundf(player_visual.y + 11.0), 22.0, 3.0), Color(0.05, 0.05, 0.09, 0.90), true)
+			d.draw_rect(Rect2(roundf(player_visual.x - 11.0), roundf(player_visual.y + 11.0), roundf(22.0 * (1.0 - _player_cooldown_ratio)), 3.0), Color(0.38, 0.92, 0.84, 0.96), true)
 
 	# 13. Искры-частицы и обсидиановые осколки срубленных врагов
 	for sp: Dictionary in _sparks:
@@ -1649,13 +1765,31 @@ func _on_overlay_drawer_draw() -> void:
 		ov.draw_string(font, Vector2(draw_x + 1.0, pos.y + 1.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, box_w, popup_font_size, shadow_color)
 		ov.draw_string(font, Vector2(draw_x, pos.y), label_text, HORIZONTAL_ALIGNMENT_CENTER, box_w, popup_font_size, text_color)
 
-	# 15. Баннер расширения арены
+	# 14б. Верхний индикатор стопа времени / телепорта в PvP 12×12
+	if not _pvp_top_status_text.is_empty():
+		var bar_w: float = bs - 12.0
+		var bar_rect: Rect2 = Rect2(bx + 6.0, by + 6.0, bar_w, 24.0)
+		var bar_pulse: float = 0.82 + 0.18 * sin(_anim_time * 12.0)
+		ov.draw_rect(bar_rect, Color(0.06, 0.04, 0.12, 0.92), true)
+		ov.draw_rect(bar_rect, Color(_pvp_top_status_color.r, _pvp_top_status_color.g, _pvp_top_status_color.b, bar_pulse), false, 2.0)
+		ov.draw_string(
+			font,
+			Vector2(bar_rect.position.x, bar_rect.position.y + 16.0),
+			_pvp_top_status_text,
+			HORIZONTAL_ALIGNMENT_CENTER,
+			bar_rect.size.x,
+			13,
+			_pvp_top_status_color.lightened(0.22)
+		)
+
+	# 15. Баннер расширения арены / отсчёта раунда
 	if _banner_time > 0.0:
 		var alpha: float = clampf(_banner_time / 0.45, 0.0, 1.0)
 		var bg_col: Color = Color(COLOR_BANNER_BG.r, COLOR_BANNER_BG.g, COLOR_BANNER_BG.b, COLOR_BANNER_BG.a * alpha)
 		var accent_col: Color = Color(COLOR_BANNER_ACCENT.r, COLOR_BANNER_ACCENT.g, COLOR_BANNER_ACCENT.b, alpha)
 		var sub_col: Color = Color(0.92, 0.90, 0.98, alpha)
-		var banner_rect: Rect2 = Rect2(14.0, float(MAX_ARENA_PIXELS) * 0.5 - 32.0, float(MAX_ARENA_PIXELS) - 28.0, 64.0)
+		var arena_span: float = maxf(float(MAX_ARENA_PIXELS), bs)
+		var banner_rect: Rect2 = Rect2(14.0, arena_span * 0.5 - 32.0, arena_span - 28.0, 64.0)
 		ov.draw_rect(banner_rect, bg_col, true)
 		ov.draw_rect(banner_rect, accent_col, false, 2.0)
 		ov.draw_string(
@@ -1676,6 +1810,20 @@ func _on_overlay_drawer_draw() -> void:
 			12 if _pixel_font != null else 12,
 			sub_col
 		)
+
+
+func _draw_shield_dome(canvas: CanvasItem, center: Vector2, remaining_sec: float) -> void:
+	# Еле видимый полупрозрачный сферический купол защиты (мигает мягко в последние 5 сек!)
+	var pulse_speed: float = 13.0 if (remaining_sec > 0.0 and remaining_sec <= 5.0) else 3.4
+	var pulse: float = 0.72 + 0.28 * sin(_anim_time * pulse_speed)
+	var radius: float = 14.5
+	# Едва заметная стеклянно-голубая сфера
+	canvas.draw_circle(center, radius, Color(0.36, 0.86, 1.0, 0.11 * pulse))
+	canvas.draw_circle(center + Vector2(-2.0, -2.0), radius * 0.65, Color(0.68, 0.96, 1.0, 0.06 * pulse))
+	# Тонкая сферическая кромка купола
+	canvas.draw_arc(center, radius, 0.0, TAU, 24, Color(0.55, 0.92, 1.0, 0.44 * pulse), 1.2)
+	# Мягкий верхний блик на стекле купола
+	canvas.draw_arc(center, radius - 2.0, -PI * 0.82, -PI * 0.34, 10, Color(0.92, 0.99, 1.0, 0.42 * pulse), 1.2)
 
 
 func _draw_skin_under_fx(canvas: CanvasItem, center: Vector2) -> void:

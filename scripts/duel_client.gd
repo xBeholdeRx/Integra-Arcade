@@ -24,6 +24,7 @@ const BEACON_INTERVAL_SEC: float = 0.75
 const MODE_CLASSIC: String = "classic"
 const MODE_BLITZ: String = "blitz"
 const MODE_RUNNER: String = "runner"
+const MODE_PVP_ARENA: String = "pvp_arena"
 
 enum NetRole {
 	NONE,
@@ -120,7 +121,7 @@ func is_host_role() -> bool:
 
 
 static func sanitize_mode(mode: String) -> String:
-	if mode == MODE_BLITZ or mode == MODE_RUNNER:
+	if mode == MODE_BLITZ or mode == MODE_RUNNER or mode == MODE_PVP_ARENA:
 		return mode
 	return MODE_CLASSIC
 
@@ -131,6 +132,8 @@ static func get_mode_title(mode: String) -> String:
 			return Loc.tr_pair("Блиц", "Blitz")
 		MODE_RUNNER:
 			return Loc.tr_pair("Забег", "Runner")
+		MODE_PVP_ARENA:
+			return Loc.tr_pair("ПвП 12×12", "PvP 12×12")
 	return Loc.tr_pair("Классика", "Classic")
 
 

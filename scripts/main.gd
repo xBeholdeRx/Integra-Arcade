@@ -29,10 +29,12 @@ const ARTIFACT_EVERY_COINS: int = 8
 const ARTIFACT_TTL_MOVES: int = 6
 const SLOW_DURATION_SECONDS: float = 10.0
 const SLOW_MAX_REDUCTION: float = 0.25
+const SHIELD_DURATION_SECONDS: float = 30.0
 const TELEPORT_SLOW_DURATION: float = 1.0
 const TELEPORT_SLOW_MAX_REDUCTION: float = 0.25
 const QUEEN_DURATION_SECONDS: float = 5.0
 const DUEL_SYNC_INTERVAL: float = 0.12
+const PVP_SYNC_INTERVAL: float = 0.05
 const BASE_VIEWPORT_SIZE: Vector2 = Vector2(640.0, 360.0)
 
 enum AppState {
@@ -110,6 +112,8 @@ enum HazardPhase {
 @onready var duel_mode_classic_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeClassicBtn
 @onready var duel_mode_blitz_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeBlitzBtn
 @onready var duel_mode_runner_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeRunnerBtn
+@onready var duel_mode_pvp_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModePvpBtn
+@onready var pvp_bot_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/PvpBotBtn
 @onready var duel_curses_toggle_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/CursesRow/CursesToggleBtn
 @onready var duel_rules_hint_label: Label = $DuelLobbyOverlay/Center/Panel/Margin/VBox/CursesRow/DuelRulesHint
 @onready var create_room_btn: Button = $DuelLobbyOverlay/Center/Panel/Margin/VBox/HostRow/CreateRoomBtn
@@ -211,6 +215,11 @@ var _is_blitz: bool = false
 var _is_runner: bool = false
 var _is_daily: bool = false
 var _is_duel: bool = false
+var _is_pvp_arena: bool = false
+var _is_pvp_bot: bool = false
+var _pvp: PvPArenaModel = null
+var _pvp_guest_state: Dictionary = {}
+var _pvp_sync_accum: float = 0.0
 var _selected_duel_mode: String = DuelClient.MODE_CLASSIC
 var _selected_duel_curses: bool = true
 var _active_duel_mode: String = DuelClient.MODE_CLASSIC
@@ -275,6 +284,7 @@ var _run_kings_killed: int = 0
 var _artifact: ArtifactData
 var _next_artifact_coin: int = FIRST_ARTIFACT_COIN
 var _has_shield: bool = false
+var _shield_timer: float = 0.0
 var _slow_timer: float = 0.0
 var _teleport_slow_timer: float = 0.0
 var _teleport_targeting: bool = false
@@ -404,6 +414,8 @@ func _connect_signals() -> void:
 	duel_mode_classic_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_CLASSIC))
 	duel_mode_blitz_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_BLITZ))
 	duel_mode_runner_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_RUNNER))
+	duel_mode_pvp_btn.pressed.connect(func() -> void: _select_duel_mode(DuelClient.MODE_PVP_ARENA))
+	pvp_bot_btn.pressed.connect(_start_pvp_bot_match)
 	duel_curses_toggle_btn.pressed.connect(_toggle_duel_curses)
 	create_room_btn.pressed.connect(_on_create_room_pressed)
 	found_host_btn.pressed.connect(_on_found_host_pressed)
@@ -471,7 +483,7 @@ func _on_viewport_size_changed() -> void:
 		overlay.position = Vector2.ZERO
 		overlay.size = vp
 
-	if _is_duel:
+	if _is_duel and not _is_pvp_arena:
 		_apply_duel_layout()
 	else:
 		_apply_singleplayer_layout()
@@ -482,6 +494,7 @@ func _apply_singleplayer_layout() -> void:
 	hud.position = _stage_offset + Vector2(356.0, 20.0)
 	opponent_board_view.visible = false
 	hud.visible = (_app_state != AppState.MAIN_MENU)
+	pause_hud_button.visible = not (_is_pvp_arena and _is_duel)
 	duel_hud.visible = false
 	duel_spectate_overlay.visible = false
 
@@ -500,6 +513,10 @@ func _process(delta: float) -> void:
 	if _app_state != AppState.PLAYING or _is_modal_open():
 		return
 
+	if _is_pvp_arena:
+		_process_pvp_arena(delta)
+		return
+
 	if _hitstop_timer > 0.0:
 		# Короткий хитстоп-удар (0.055с) при срубании врага — даёт сочный вес удара!
 		_hitstop_timer = maxf(_hitstop_timer - delta, 0.0)
@@ -516,17 +533,25 @@ func _process(delta: float) -> void:
 
 	var buff_hud_dirty: bool = false
 
+	if _shield_timer > 0.0:
+		_shield_timer = maxf(_shield_timer - delta, 0.0)
+		buff_hud_dirty = true
+		if _shield_timer <= 0.0:
+			_has_shield = false
+			board_view.spawn_score_popup(_player_cell, Loc.tr_pair("ЩИТ ИСТЁК", "SHIELD EXPIRED"), Color(0.55, 0.80, 0.92, 1.0))
+		board_view.set_artifact_and_buffs(_artifact, _has_shield, (_slow_timer > 0.0) or (_teleport_slow_timer > 0.0), false, _shield_timer)
+
 	if _slow_timer > 0.0:
 		_slow_timer = maxf(_slow_timer - delta, 0.0)
 		buff_hud_dirty = true
 		if _slow_timer <= 0.0 and _teleport_slow_timer <= 0.0:
-			board_view.set_artifact_and_buffs(_artifact, _has_shield, false, false)
+			board_view.set_artifact_and_buffs(_artifact, _has_shield, false, false, _shield_timer)
 
 	if _teleport_slow_timer > 0.0:
 		_teleport_slow_timer = maxf(_teleport_slow_timer - delta, 0.0)
 		buff_hud_dirty = true
 		if _teleport_slow_timer <= 0.0 and _slow_timer <= 0.0:
-			board_view.set_artifact_and_buffs(_artifact, _has_shield, false, false)
+			board_view.set_artifact_and_buffs(_artifact, _has_shield, false, false, _shield_timer)
 
 	if _fire_curse_timer > 0.0:
 		_fire_curse_timer = maxf(_fire_curse_timer - delta, 0.0)
@@ -714,7 +739,11 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if _app_state == AppState.GAME_OVER:
-		if not _is_duel and (key_event.keycode == _settings.key_restart or key_event.keycode == KEY_SPACE or key_event.keycode == KEY_ENTER or key_event.keycode == KEY_KP_ENTER):
+		if _is_pvp_arena and _is_pvp_bot and (key_event.keycode == _settings.key_restart or key_event.keycode == KEY_SPACE or key_event.keycode == KEY_ENTER or key_event.keycode == KEY_KP_ENTER):
+			get_viewport().set_input_as_handled()
+			_start_pvp_bot_match()
+			return
+		if not _is_duel and not _is_pvp_arena and (key_event.keycode == _settings.key_restart or key_event.keycode == KEY_SPACE or key_event.keycode == KEY_ENTER or key_event.keycode == KEY_KP_ENTER):
 			get_viewport().set_input_as_handled()
 			_start_new_run(_is_blitz, _is_runner, _is_daily)
 		return
@@ -751,10 +780,16 @@ func _style_form_button(btn: Button, piece: ChessRules.PieceType) -> void:
 func _enter_main_menu() -> void:
 	_duel.disconnect_from_server()
 	_is_duel = false
+	_is_pvp_arena = false
+	_is_pvp_bot = false
+	_pvp = null
+	_pvp_guest_state.clear()
 	_is_runner = false
 	_is_daily = false
 	_pit_cells.clear()
 	board_view.set_runner_state(false, [], 0.0)
+	board_view.set_pvp_rival(false, Vector2i(-1, -1), ChessRules.PieceType.ROOK)
+	board_view.set_pvp_top_status("")
 	opponent_board_view.set_runner_state(false, [], 0.0)
 	_duel_opponent_connected = false
 	_app_state = AppState.MAIN_MENU
@@ -779,6 +814,12 @@ func _enter_main_menu() -> void:
 func _start_new_run(blitz: bool, runner: bool = false, daily: bool = false) -> void:
 	_duel.disconnect_from_server()
 	_is_duel = false
+	_is_pvp_arena = false
+	_is_pvp_bot = false
+	_pvp = null
+	_pvp_guest_state.clear()
+	board_view.set_pvp_rival(false, Vector2i(-1, -1), ChessRules.PieceType.ROOK)
+	board_view.set_pvp_top_status("")
 	_is_daily = daily and (not blitz) and (not runner)
 	_duel_opponent_connected = false
 	_sfx.play_ui_click()
@@ -836,6 +877,7 @@ func _prepare_board_for_new_run(blitz: bool, fixed_seed: int = -1, runner: bool 
 	_artifact = null
 	_next_artifact_coin = FIRST_ARTIFACT_COIN
 	_has_shield = false
+	_shield_timer = 0.0
 	_slow_timer = 0.0
 	_teleport_slow_timer = 0.0
 	_fire_curse_timer = 0.0
@@ -946,6 +988,19 @@ func _sync_duel_mode_buttons() -> void:
 	duel_mode_classic_btn.set_pressed_no_signal(_selected_duel_mode == DuelClient.MODE_CLASSIC)
 	duel_mode_blitz_btn.set_pressed_no_signal(_selected_duel_mode == DuelClient.MODE_BLITZ)
 	duel_mode_runner_btn.set_pressed_no_signal(_selected_duel_mode == DuelClient.MODE_RUNNER)
+	duel_mode_pvp_btn.set_pressed_no_signal(_selected_duel_mode == DuelClient.MODE_PVP_ARENA)
+	var is_pvp_sel: bool = (_selected_duel_mode == DuelClient.MODE_PVP_ARENA)
+	duel_curses_toggle_btn.visible = not is_pvp_sel
+	if is_pvp_sel:
+		duel_rules_hint_label.text = Loc.tr_pair(
+			"12×12 • 1 доска • до 2 побед • КД 0.3с • PvP-руны",
+			"12×12 • Shared board • Best of 3 • 0.3s CD • PvP Runes"
+		)
+	else:
+		duel_rules_hint_label.text = Loc.tr_pair(
+			"Общие руны • Руна Огня • Пинг-понг врага",
+			"Shared Runes • Fire Rune • Enemy Ping-Pong"
+		)
 
 
 func _open_duel_lobby() -> void:
@@ -964,8 +1019,8 @@ func _open_duel_lobby() -> void:
 		create_room_btn.disabled = true
 		join_room_btn.disabled = true
 		duel_lobby_status.text = Loc.tr_pair(
-			"Локальная дуэль по Wi-Fi доступна в Windows и Android сборках ниже на itch.io.\nВ браузере доступны Классика, Блиц, Забег и Забег дня!",
-			"Local Wi-Fi Duel is available in the Windows & Android downloads below on itch.io.\nClassic, Blitz, Runner & Daily Run work right here in your browser!"
+			"В браузере жми «ПвП Арена 12×12 против ИИ-бота» выше!\nЛокальный Wi-Fi 1v1 доступен в Windows и Android версиях на itch.io.",
+			"In your browser, play «PvP Arena 12×12 vs AI Bot» above!\nLocal Wi-Fi 1v1 is available in the Windows & Android downloads on itch.io."
 		)
 	else:
 		create_room_btn.disabled = false
@@ -1084,6 +1139,16 @@ func _on_duel_started(match_seed: int, is_host: bool, code: String, mode: String
 	var start_blitz: bool = (_active_duel_mode == DuelClient.MODE_BLITZ)
 	var start_runner: bool = (_active_duel_mode == DuelClient.MODE_RUNNER)
 
+	if _active_duel_mode == DuelClient.MODE_PVP_ARENA:
+		_start_pvp_arena_session(match_seed, false, is_host)
+		return
+
+	_is_pvp_arena = false
+	_is_pvp_bot = false
+	_pvp = null
+	_pvp_guest_state.clear()
+	board_view.set_pvp_rival(false, Vector2i(-1, -1), ChessRules.PieceType.ROOK)
+	board_view.set_pvp_top_status("")
 	_apply_duel_layout()
 	_prepare_board_for_new_run(start_blitz, match_seed, start_runner)
 	_sfx.set_battle_intensity(1.04 if start_blitz else 1.0)
@@ -1119,6 +1184,10 @@ func _on_duel_started(match_seed: int, is_host: bool, code: String, mode: String
 
 func _on_duel_event_received(event_type: String, payload: Dictionary) -> void:
 	if not _is_duel:
+		return
+
+	if _is_pvp_arena:
+		_handle_pvp_duel_event(event_type, payload)
 		return
 
 	match event_type:
@@ -1262,6 +1331,9 @@ func _apply_incoming_duel_curse(kind: String) -> void:
 
 
 func _on_duel_rematch_pressed() -> void:
+	if _is_pvp_arena and _is_pvp_bot:
+		_start_pvp_bot_match()
+		return
 	if _duel_rematch_sent or not _duel_opponent_connected:
 		return
 	_sfx.play_ui_click()
@@ -1466,6 +1538,9 @@ func _send_duel_snapshot() -> void:
 
 
 func _on_opponent_state_received(data: Dictionary) -> void:
+	if _is_pvp_arena and not _duel_is_host:
+		_on_pvp_guest_state_received(data)
+		return
 	if not _is_duel or not _opponent_alive:
 		return
 
@@ -1970,8 +2045,8 @@ func _update_how_to_page() -> void:
 			"At most 2 coins appear at once — collect each with its MATCHING piece!\nYou have 5 moves per coin (7 in Runner). Collect within 1–3 moves\nto build combos: x2 = +15, x3 = +20, x4+ = +30 (resets on move 4).",
 			"Red runes strike in 2.2s (speeding up to 1.5s). At 250+ pts Flame Waves\nroll tile-by-tile, at 400+ Echo Strikes (II) hit adjacent tiles 0.65s later,\nand at 250 / 750 / 1500 the arena grows up to 10×10!",
 			"From 550+ pts BLACK enemies spawn — capture them for +25/+40 pts & +2 moves!\nA Pawn reaching the top becomes a Queen (0.8s). Every 1000 pts the 3-HP BLACK KING\nboss enters (0.65s steps + 8s enhanced Rook/Bishop/Knight strike + 1s open window)!",
-			"Shield — blocks 1 fatal hit, cliff fall, or 0 moves. Hourglass — -25% hazard speed (10s).\nQueen's Crown — become Queen for 5s (any coin, free moves). Teleport — freeze time,\npick any tile + -25% slow (1s). Fire Rune (Duel) — 1.2x rival hazard speed (10s)!",
-			"Classic (7×7→10×10), Blitz (max 1.5s speed), Runner (endless climbing road) & Daily Run!\nWi-Fi Duel (PC/APK): shared runes (1 for both!), enemy ping-pong & x4+ curses!\nComplete 10 Trophies to unlock 5 White Piece skins & 5 custom Board Themes!",
+			"Shield — 30s translucent dome that blocks 1 hit (warps to safety in PvP!). Hourglass — -25% slow (10s).\nQueen's Crown — Queen for 5s (any coin, free moves). Teleport — freeze time (5s, radius 3 in PvP).\nFire Rune — accelerates rival hazards (Duel) or calls a targeted blast on rival (PvP 12×12)!",
+			"Classic (7×7→10×10), Blitz, Runner, Daily Run & NEW PvP Arena 12×12 (Best of 3 vs Bot or Wi-Fi)!\nWi-Fi Duel (PC/APK): shared runes, enemy ping-pong & x4+ curses!\nComplete 10 Trophies to unlock 5 White Piece skins & 5 custom Board Themes!",
 		]
 	else:
 		var ctrl_ru: String = "Переключай фигуры кнопками справа." if _is_mobile else "Смена фигур: %s / %s / %s или кнопки справа." % [k_r, k_b, k_k]
@@ -1980,8 +2055,8 @@ func _update_how_to_page() -> void:
 			"На поле всегда не больше 2 монет — бери монету ТОЛЬКО её фигурой!\nНа сбор даётся 5 ходов (7 в «Забеге»). Успеешь за 1–3 хода —\nкопишь комбо: x2 = +15, x3 = +20, x4+ = +30 (на 4-м ходе сброс).",
 			"Красные руны бьют через 2.2с (ускоряясь до 1.5с). С 250+ очков идут\nОгненные волны (по 1 клетке), с 400+ — Эхо-удары (II через 0.65с рядом),\nа на 250 / 750 / 1500 арена растёт вплоть до 10×10!",
 			"С 550+ очк. выходят ЧЁРНЫЕ враги — сруби их за +25/+40 очк. и +2 хода!\nПешка у верхнего края станет Ферзём (0.8с). Каждые 1000 очк. выходит ЧЁРНЫЙ КОРОЛЬ\n(3 HP, шаг 0.65с, раз в 8с усиленный удар с волной и 1с передышки для атаки)!",
-			"Щит — спасает 1 раз от удара, врага, обрыва или 0 ходов. Часы — замедление -25% (10с).\nКорона — форма Ферзя на 5с (любые монеты, не тратит ходы). Телепорт — пауза времени,\nпрыжок в любую клетку + -25% (1с). Руна Огня (Дуэль) — ускоряет атаки врага в 1.2x (10с)!",
-			"Классика (7×7→10×10), Блиц (макс. скорость 1.5с), Забег (дорога вверх) и Забег дня!\nДуэль Wi-Fi (PC/APK): общие руны (1 на двоих!), пинг-понг врага и проклятия x4+!\nВыполняй 10 трофеев, чтобы открыть 5 обликов фигур и 5 уникальных тем доски!",
+			"Щит — защитный купол на 30с: спасает от взрыва и врага (в ПвП телепортирует в безопасное место).\nЧасы — замедление -25% (10с). Корона — Ферзь 5с. Телепорт — стоп времени (в ПвП 5с, радиус 3).\nРуна Огня — ускоряет атаки врага (Дуэль) или бьёт руной по сопернику (ПвП 12×12)!",
+			"Классика (7×7→10×10), Блиц, Забег, Забег дня и НОВАЯ ПвП Арена 12×12 (до 2 побед: Бот или Wi-Fi)!\nДуэль Wi-Fi (PC/APK): общие руны, пинг-понг врага и проклятия x4+!\nВыполняй 10 трофеев, чтобы открыть 5 обликов фигур и 5 уникальных тем доски!",
 		]
 
 	var subs: Array[String] = subtitles_en if Loc.is_en() else subtitles_ru
@@ -2022,6 +2097,9 @@ func _close_settings() -> void:
 
 
 func _open_restart_confirm() -> void:
+	if _is_pvp_arena and _is_duel:
+		_enter_main_menu()
+		return
 	if _is_duel or _app_state == AppState.MAIN_MENU or _app_state == AppState.GAME_OVER:
 		return
 	_sfx.play_ui_click()
@@ -2039,6 +2117,9 @@ func _close_restart_confirm() -> void:
 
 func _confirm_restart_run() -> void:
 	_restart_confirm_open = false
+	if _is_pvp_arena and _is_pvp_bot:
+		_start_pvp_bot_match()
+		return
 	_start_new_run(_is_blitz, _is_runner, _is_daily)
 
 
@@ -2046,8 +2127,8 @@ func _update_overlays() -> void:
 	var modal_open: bool = _is_modal_open()
 	main_menu_overlay.visible = (_app_state == AppState.MAIN_MENU) and not modal_open
 	pause_overlay.visible = (_app_state == AppState.PAUSED) and not modal_open
-	game_over_overlay.visible = (_app_state == AppState.GAME_OVER) and (not _is_duel) and not modal_open
-	duel_result_overlay.visible = (_app_state == AppState.GAME_OVER) and _is_duel and not modal_open
+	game_over_overlay.visible = (_app_state == AppState.GAME_OVER) and (not _is_duel) and (not _is_pvp_arena) and not modal_open
+	duel_result_overlay.visible = (_app_state == AppState.GAME_OVER) and (_is_duel or _is_pvp_arena) and not modal_open
 	leaderboard_overlay.visible = _records_open
 	achievements_overlay.visible = _achievements_open
 	how_to_overlay.visible = _how_to_open
@@ -2075,9 +2156,9 @@ func _apply_localization() -> void:
 	menu_blitz_button.text = "Blitz" if en else "Блиц"
 	menu_runner_button.text = "Runner" if en else "Забег"
 	if OS.has_feature("web"):
-		menu_duel_button.text = "Duel (PC/APK)" if en else "Дуэль (PC/APK)"
+		menu_duel_button.text = "PvP Arena (Bot)" if en else "ПвП Арена (Бот)"
 	else:
-		menu_duel_button.text = "Wi-Fi Duel" if en else "Дуэль (Wi-Fi)"
+		menu_duel_button.text = "PvP / Wi-Fi Duel" if en else "ПвП / Дуэль Wi-Fi"
 	menu_records_button.text = "Records" if en else "Рекорды"
 	menu_achievements_button.text = "Trophies" if en else "Трофеи"
 	menu_how_to_button.text = "Guide" if en else "Правила"
@@ -2128,12 +2209,14 @@ func _apply_localization() -> void:
 	settings_back_button.text = ("Back" if en else "Назад") + esc_sfx
 
 	# Лобби и итоги дуэли
-	($DuelLobbyOverlay/Center/Panel/Margin/VBox/DuelLobbyTitle as Label).text = "WI-FI / HOTSPOT DUEL" if en else "ДУЭЛЬ ПО WI-FI / ТОЧКЕ ДОСТУПА"
+	($DuelLobbyOverlay/Center/Panel/Margin/VBox/DuelLobbyTitle as Label).text = "PVP ARENA & WI-FI DUEL" if en else "ПВП АРЕНА И ДУЭЛЬ ПО WI-FI"
 	($DuelLobbyOverlay/Center/Panel/Margin/VBox/ModeRow/ModeLbl as Label).text = "Mode:" if en else "Режим:"
 	duel_mode_classic_btn.text = "Classic" if en else "Классика"
 	duel_mode_blitz_btn.text = "Blitz" if en else "Блиц"
 	duel_mode_runner_btn.text = "Runner" if en else "Забег"
-	duel_rules_hint_label.text = "Shared Runes • Fire Rune • Enemy Ping-Pong" if en else "Общие руны • Руна Огня • Пинг-понг врага"
+	duel_mode_pvp_btn.text = "PvP 12×12" if en else "ПвП 12×12"
+	pvp_bot_btn.text = "Play PvP Arena 12×12 vs AI Bot (Best of 3)" if en else "ПвП Арена 12×12 против ИИ-бота (до 2 побед)"
+	_sync_duel_mode_buttons()
 	_sync_duel_curses_button()
 	create_room_btn.text = "Host Game" if en else "Создать игру (Хост)"
 	($DuelLobbyOverlay/Center/Panel/Margin/VBox/JoinRow/JoinLbl as Label).text = "Host IP:" if en else "IP хоста:"
@@ -2281,6 +2364,9 @@ func _on_reset_settings_pressed() -> void:
 func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 	if _app_state != AppState.PLAYING or _is_modal_open():
 		return
+	if _is_pvp_arena:
+		_pvp_local_switch_piece(new_piece)
+		return
 	if _queen_timer > 0.0:
 		return
 	if _current_piece == new_piece:
@@ -2297,6 +2383,9 @@ func _switch_piece(new_piece: ChessRules.PieceType) -> void:
 
 func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 	if _app_state != AppState.PLAYING or _is_modal_open():
+		return
+	if _is_pvp_arena:
+		_pvp_local_cell_clicked(target_cell)
 		return
 	if not _valid_moves.has(target_cell):
 		return
@@ -2401,10 +2490,13 @@ func _on_board_cell_clicked(target_cell: Vector2i) -> void:
 
 
 func _try_consume_shield(popup_text: String = "ЩИТ!") -> bool:
-	if not _has_shield:
+	if not _has_shield or _shield_timer <= 0.0:
+		_has_shield = false
+		_shield_timer = 0.0
 		return false
 
 	_has_shield = false
+	_shield_timer = 0.0
 	_sfx.play_shield_break()
 	_vibrate(55)
 	if _settings.screen_shake:
@@ -2438,7 +2530,8 @@ func _try_collect_artifact_at_player() -> bool:
 	match collected_type:
 		ArtifactData.ArtifactType.SHIELD:
 			_has_shield = true
-			board_view.spawn_score_popup(_player_cell, Loc.tr_pair("ЩИТ!", "SHIELD!"), col)
+			_shield_timer = SHIELD_DURATION_SECONDS
+			board_view.spawn_score_popup(_player_cell, Loc.tr_pair("ЩИТ 30с!", "SHIELD 30s!"), col)
 		ArtifactData.ArtifactType.HOURGLASS:
 			_slow_timer = SLOW_DURATION_SECONDS
 			board_view.spawn_score_popup(_player_cell, Loc.tr_pair("-25% 10с!", "-25% 10s!"), col)
@@ -3960,13 +4053,19 @@ func _get_warning_progress() -> float:
 
 
 func _refresh_state(animate_move: bool) -> void:
+	if _is_pvp_arena:
+		if _pvp != null:
+			_render_pvp_from_model(animate_move)
+		elif not _pvp_guest_state.is_empty():
+			_render_pvp_from_guest(animate_move)
+		return
 	if _teleport_targeting:
 		_valid_moves = _get_teleport_target_cells()
 	else:
 		_valid_moves = ChessRules.get_valid_moves(_player_cell, _current_piece, _get_blocked_cells(), _board_size)
 	var board_locked: bool = (_app_state != AppState.PLAYING) or _is_modal_open()
 	var slow_visual: bool = (_slow_timer > 0.0) or (_teleport_slow_timer > 0.0)
-	board_view.set_artifact_and_buffs(_artifact, _has_shield, slow_visual, _teleport_targeting)
+	board_view.set_artifact_and_buffs(_artifact, _has_shield, slow_visual, _teleport_targeting, _shield_timer)
 	board_view.set_board_state(
 		_board_size,
 		_player_cell,
@@ -4013,7 +4112,7 @@ func _update_duel_top_bar() -> void:
 	if _teleport_targeting:
 		buff_parts.append(Loc.tr_pair("ТЕЛЕПОРТ", "TELEPORT"))
 	if _has_shield:
-		buff_parts.append(Loc.tr_pair("ЩИТ", "SHIELD"))
+		buff_parts.append(Loc.tr_pair("ЩИТ:%.0fс", "SHD:%.0fs") % _shield_timer)
 	if _queen_timer > 0.0:
 		buff_parts.append(Loc.tr_pair("Ф:%.1fс", "Q:%.1fs") % _queen_timer)
 	if _slow_timer > 0.0 or _teleport_slow_timer > 0.0:
@@ -4126,7 +4225,7 @@ func _update_buff_hint() -> void:
 	if _teleport_targeting:
 		tags.append(Loc.tr_pair("ТЕЛЕПОРТ: выбери клетку!", "TELEPORT: pick a tile!"))
 	if _has_shield:
-		tags.append(Loc.tr_pair("ЩИТ", "SHIELD"))
+		tags.append(Loc.tr_pair("ЩИТ:%.0fс", "SHIELD:%.0fs") % _shield_timer)
 	if _slow_timer > 0.0 or _teleport_slow_timer > 0.0:
 		var pct: int = roundi((1.0 - _get_hazard_time_scale()) * 100.0)
 		var rem: float = maxf(_slow_timer, _teleport_slow_timer)
@@ -4186,3 +4285,638 @@ func _check_and_save_best_score() -> void:
 		_settings.best_score = _score
 		_is_new_record = true
 		_settings.save_all()
+
+
+# ==================== РЕЖИМ «ПВП АРЕНА 12×12» (1 НА 1: WI-FI ИЛИ ИИ-БОТ) ====================
+
+func _start_pvp_bot_match() -> void:
+	_duel.disconnect_from_server()
+	_is_duel = false
+	_duel_opponent_connected = false
+	_sfx.play_expand()
+	_start_pvp_arena_session(_rng.randi_range(1, 2147483640), true, true)
+
+
+func _start_pvp_arena_session(match_seed: int, vs_bot: bool, is_host: bool) -> void:
+	_is_pvp_arena = true
+	_is_pvp_bot = vs_bot
+	_duel_is_host = is_host
+	_is_blitz = false
+	_is_runner = false
+	_is_daily = false
+	_duel_lobby_open = false
+	_settings_open = false
+	_how_to_open = false
+	_records_open = false
+	_achievements_open = false
+	_restart_confirm_open = false
+	_rebinding_action = ""
+	_pvp_sync_accum = 0.0
+	_pvp_guest_state.clear()
+	_app_state = AppState.PLAYING
+
+	_apply_singleplayer_layout()
+	board_view.clear_strike()
+	board_view.clear_wave_visuals()
+	board_view.set_echo_preview([])
+	board_view.set_phantom_visuals(false, Vector2i(-1, -1), PhantomEnemy.EnemyType.ROOK, [], 0.0)
+	board_view.set_king_special_visuals(0, [], Vector2i(-1, -1), [])
+	board_view.set_runner_state(false, [], 0.0)
+	board_view.set_fire_curse_active(false)
+	board_view.set_pvp_top_status("")
+	board_view.clear_popups()
+	board_view.clear_banner()
+
+	_sfx.set_low_moves_heartbeat(false)
+	_sfx.set_music_ducked(false)
+	_sfx.set_battle_intensity(1.04)
+	_sfx.set_music_mode("fast")
+	dungeon_backdrop.set_depth_level(0.45)
+
+	if vs_bot or is_host:
+		_pvp = PvPArenaModel.new()
+		_pvp.start_match(match_seed, vs_bot)
+		_consume_pvp_events()
+		_render_pvp_from_model(false)
+		if _is_duel and is_host:
+			_send_pvp_guest_snapshot()
+	else:
+		_pvp = null
+		board_view.show_arena_banner(
+			Loc.tr_pair("ПВП АРЕНА 12×12", "PVP ARENA 12×12"),
+			Loc.tr_pair("Синхронизация с хостом...", "Syncing with host...")
+		)
+
+	_update_overlays()
+
+
+func _process_pvp_arena(delta: float) -> void:
+	if _pvp != null:
+		_pvp.tick(delta)
+		_consume_pvp_events()
+		_render_pvp_from_model(true)
+		if _is_duel and _duel_is_host:
+			_pvp_sync_accum += delta
+			if _pvp_sync_accum >= PVP_SYNC_INTERVAL:
+				_pvp_sync_accum = 0.0
+				_send_pvp_guest_snapshot()
+	elif not _pvp_guest_state.is_empty():
+		_render_pvp_from_guest(true)
+
+
+func _pvp_local_switch_piece(new_piece: ChessRules.PieceType) -> void:
+	if _pvp != null:
+		if _pvp.switch_piece(0, new_piece):
+			_consume_pvp_events()
+			_render_pvp_from_model(false)
+			if _is_duel and _duel_is_host:
+				_send_pvp_guest_snapshot()
+	elif _is_duel and not _duel_is_host:
+		_duel.send_duel_event("pvp_shift", {"piece": int(new_piece)})
+
+
+func _pvp_local_cell_clicked(target_cell: Vector2i) -> void:
+	if _pvp != null:
+		if _pvp.attempt_cell_action(0, target_cell):
+			_consume_pvp_events()
+			_render_pvp_from_model(true)
+			if _is_duel and _duel_is_host:
+				_send_pvp_guest_snapshot()
+	elif _is_duel and not _duel_is_host:
+		var host_cell: Vector2i = PvPArenaModel.mirror_cell(target_cell)
+		_duel.send_duel_event("pvp_move", {"x": host_cell.x, "y": host_cell.y})
+
+
+func _handle_pvp_duel_event(event_type: String, payload: Dictionary) -> void:
+	if _duel_is_host and _pvp != null:
+		match event_type:
+			"pvp_shift":
+				var pt: ChessRules.PieceType = int(payload.get("piece", 0)) as ChessRules.PieceType
+				if _pvp.switch_piece(1, pt):
+					_consume_pvp_events()
+					_render_pvp_from_model(false)
+					_send_pvp_guest_snapshot()
+			"pvp_move":
+				var hc: Vector2i = Vector2i(int(payload.get("x", -1)), int(payload.get("y", -1)))
+				if _pvp.attempt_cell_action(1, hc):
+					_consume_pvp_events()
+					_render_pvp_from_model(true)
+					_send_pvp_guest_snapshot()
+	elif not _duel_is_host and event_type == "pvp_fx":
+		_apply_pvp_event_fx(payload, true)
+
+
+func _send_pvp_guest_snapshot() -> void:
+	if not _is_duel or not _duel_is_host or _pvp == null:
+		return
+	_duel.send_state(_pvp.pack_state_for_guest())
+
+
+func _on_pvp_guest_state_received(data: Dictionary) -> void:
+	if not bool(data.get("pvp", false)):
+		return
+	_pvp_guest_state = data
+	var ph: int = int(data.get("ph", 0))
+	if ph == int(PvPArenaModel.Phase.MATCH_OVER) and _app_state == AppState.PLAYING:
+		var mw: int = int(data.get("mw_idx", -1))
+		var sw: int = int(data.get("sw", 0))
+		var rw: int = int(data.get("rw", 0))
+		var reason: String = String(data.get("rr_en" if Loc.is_en() else "rr_ru", ""))
+		_show_pvp_match_result(mw == 0, sw, rw, reason)
+		return
+	_render_pvp_from_guest(true)
+
+
+func _consume_pvp_events() -> void:
+	if _pvp == null:
+		return
+	var events: Array[Dictionary] = _pvp.pop_events()
+	for ev: Dictionary in events:
+		_apply_pvp_event_fx(ev, false)
+		if _is_duel and _duel_is_host:
+			var mirrored_ev: Dictionary = _mirror_pvp_event_for_guest(ev)
+			_duel.send_duel_event("pvp_fx", mirrored_ev)
+
+
+func _mirror_pvp_event_for_guest(ev: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k: Variant in ev.keys():
+		var val: Variant = ev[k]
+		if k == "player" or k == "caster" or k == "winner":
+			var iv: int = int(val)
+			out[k] = (1 - iv) if (iv == 0 or iv == 1) else iv
+		elif k == "cell" or k == "from" or k == "to" or k == "target_cell":
+			var mc: Vector2i = PvPArenaModel.mirror_cell(val as Vector2i)
+			out[k] = [mc.x, mc.y]
+		elif k == "cells":
+			var packed: Array = []
+			for c: Vector2i in (val as Array[Vector2i]):
+				var mc2: Vector2i = PvPArenaModel.mirror_cell(c)
+				packed.append([mc2.x, mc2.y])
+			out[k] = packed
+		elif k == "w0":
+			out["w1"] = int(val)
+		elif k == "w1":
+			out["w0"] = int(val)
+		else:
+			out[k] = val
+	return out
+
+
+func _unpack_pvp_vec(val: Variant) -> Vector2i:
+	if val is Vector2i:
+		return val as Vector2i
+	if val is Array and (val as Array).size() >= 2:
+		var a: Array = val as Array
+		return Vector2i(int(a[0]), int(a[1]))
+	return Vector2i(-1, -1)
+
+
+func _apply_pvp_event_fx(ev: Dictionary, is_guest_view: bool) -> void:
+	var kind: String = String(ev.get("kind", ""))
+	match kind:
+		"round_start":
+			var rn: int = int(ev.get("round", 1))
+			var w0: int = int(ev.get("w0", 0))
+			var w1: int = int(ev.get("w1", 0))
+			board_view.clear_strike()
+			board_view.clear_popups()
+			board_view.show_arena_banner(
+				Loc.tr_pair("РАУНД %d  (%d : %d)", "ROUND %d  (%d : %d)") % [rn, w0, w1],
+				Loc.tr_pair("Приготовься к бою!", "Get ready to duel!")
+			)
+		"countdown":
+			var digit: int = int(ev.get("digit", 3))
+			_sfx.play_ui_click()
+			board_view.show_arena_banner(
+				"%d..." % digit,
+				Loc.tr_pair("Смени стартовую фигуру (1/2/3)", "Pick your starting piece (1/2/3)"),
+				0.78
+			)
+		"fight_start":
+			_sfx.play_expand()
+			board_view.show_arena_banner(
+				Loc.tr_pair("В БОЙ!", "FIGHT!"),
+				Loc.tr_pair("Сруби соперника на арене 12×12!", "Capture your rival on the 12×12 arena!"),
+				0.95
+			)
+		"shift":
+			var who: int = int(ev.get("player", 0))
+			if who == 0:
+				var pt: ChessRules.PieceType = int(ev.get("piece", 0)) as ChessRules.PieceType
+				_sfx.play_shift(pt)
+				board_view.trigger_transform_bounce()
+				board_view.spawn_sparks(_unpack_pvp_vec(ev.get("cell", Vector2i.ZERO)), board_view.get_skin_fx_color(ChessRules.get_piece_color(pt)), 8)
+		"move":
+			var who_m: int = int(ev.get("player", 0))
+			var pt_m: ChessRules.PieceType = int(ev.get("piece", 0)) as ChessRules.PieceType
+			if who_m == 0:
+				_sfx.play_move(pt_m)
+		"coin":
+			var who_c: int = int(ev.get("player", 0))
+			var ccell: Vector2i = _unpack_pvp_vec(ev.get("cell", Vector2i.ZERO))
+			var cpt: ChessRules.PieceType = int(ev.get("piece", 0)) as ChessRules.PieceType
+			if who_c == 0:
+				_sfx.play_coin(2)
+				board_view.spawn_score_popup(ccell, Loc.tr_pair("+5 ХОДОВ", "+5 MOVES"), ChessRules.get_piece_color(cpt))
+			board_view.spawn_sparks(ccell, ChessRules.get_piece_color(cpt), 12)
+		"wrong_coin":
+			if int(ev.get("player", 0)) == 0:
+				var req_p: ChessRules.PieceType = int(ev.get("required", 0)) as ChessRules.PieceType
+				_player_cell = _unpack_pvp_vec(ev.get("cell", _player_cell))
+				_show_wrong_coin_feedback(req_p)
+		"rune_pickup":
+			var who_r: int = int(ev.get("player", 0))
+			var rcell: Vector2i = _unpack_pvp_vec(ev.get("cell", Vector2i.ZERO))
+			var rtype: ArtifactData.ArtifactType = int(ev.get("type", 0)) as ArtifactData.ArtifactType
+			var rcol: Color = ArtifactData.get_artifact_color(rtype)
+			_sfx.play_powerup()
+			board_view.spawn_sparks(rcell, rcol, 16)
+			var tag: String = ArtifactData.get_artifact_name(rtype)
+			if rtype == ArtifactData.ArtifactType.SHIELD:
+				tag = Loc.tr_pair("ЩИТ 30с!", "SHIELD 30s!")
+			elif rtype == ArtifactData.ArtifactType.TELEPORT:
+				tag = Loc.tr_pair("СТОП 5с!", "FREEZE 5s!")
+			elif rtype == ArtifactData.ArtifactType.FIRE_CURSE:
+				tag = Loc.tr_pair("РУНА ОГНЯ!", "FIRE BLAST!")
+			elif rtype == ArtifactData.ArtifactType.HOURGLASS:
+				tag = Loc.tr_pair("ЧАСЫ -25%!", "SLOW -25%!")
+			elif rtype == ArtifactData.ArtifactType.QUEEN_CROWN:
+				tag = Loc.tr_pair("ФЕРЗЬ 5с!", "QUEEN 5s!")
+			if who_r == 1:
+				tag = Loc.tr_pair("ВРАГ: ", "RIVAL: ") + tag
+			board_view.spawn_score_popup(rcell, tag, rcol)
+		"shield_warp":
+			var from_c: Vector2i = _unpack_pvp_vec(ev.get("from", Vector2i.ZERO))
+			var to_c: Vector2i = _unpack_pvp_vec(ev.get("to", Vector2i.ZERO))
+			_sfx.play_shield_break()
+			_vibrate(55)
+			if _settings.screen_shake:
+				board_view.trigger_shake(5.5, 0.22)
+			board_view.spawn_sparks(from_c, Color(0.38, 0.90, 1.0, 1.0), 22)
+			board_view.spawn_sparks(to_c, Color(0.42, 0.94, 1.0, 1.0), 18)
+			board_view.spawn_score_popup(to_c, Loc.tr_pair("ЩИТ → ТЕЛЕПОРТ!", "SHIELD WARP!"), Color(0.48, 0.94, 1.0, 1.0))
+		"teleport_done":
+			var tf: Vector2i = _unpack_pvp_vec(ev.get("from", Vector2i.ZERO))
+			var tt: Vector2i = _unpack_pvp_vec(ev.get("to", Vector2i.ZERO))
+			var tp_col: Color = ArtifactData.get_artifact_color(ArtifactData.ArtifactType.TELEPORT)
+			_sfx.play_powerup()
+			board_view.spawn_sparks(tf, tp_col, 14)
+			board_view.spawn_sparks(tt, tp_col, 18)
+		"fire_cast":
+			_sfx.play_enemy_spawn()
+			var tc: Vector2i = _unpack_pvp_vec(ev.get("target_cell", Vector2i.ZERO))
+			board_view.spawn_sparks(tc, Color(1.0, 0.34, 0.16, 1.0), 16)
+		"strike":
+			var raw_cells: Variant = ev.get("cells", [])
+			var scells: Array[Vector2i] = _unpack_cells(raw_cells) if is_guest_view else (raw_cells as Array[Vector2i])
+			if not scells.is_empty():
+				_sfx.play_strike()
+				board_view.flash_strike(scells, false)
+				if _settings.screen_shake:
+					board_view.trigger_shake(4.0, 0.16)
+		"round_over":
+			var win_idx: int = int(ev.get("winner", -1))
+			var w0_r: int = int(ev.get("w0", 0))
+			var w1_r: int = int(ev.get("w1", 0))
+			var r_txt: String = String(ev.get("reason_en" if Loc.is_en() else "reason_ru", ""))
+			var raw_l: Variant = ev.get("cells", [])
+			var lcells: Array[Vector2i] = _unpack_cells(raw_l) if is_guest_view else (raw_l as Array[Vector2i])
+			if not lcells.is_empty():
+				board_view.flash_strike(lcells, true)
+			if win_idx == 0:
+				_sfx.play_enemy_kill()
+				board_view.show_arena_banner(
+					Loc.tr_pair("РАУНД ЗА ТОБОЙ! (%d:%d)", "ROUND WON! (%d:%d)") % [w0_r, w1_r],
+					r_txt,
+					1.75
+				)
+			elif win_idx == 1:
+				_sfx.play_game_over()
+				board_view.show_arena_banner(
+					Loc.tr_pair("РАУНД ПРОИГРАН (%d:%d)", "ROUND LOST (%d:%d)") % [w0_r, w1_r],
+					r_txt,
+					1.75
+				)
+			else:
+				_sfx.play_strike()
+				board_view.show_arena_banner(
+					Loc.tr_pair("НИЧЬЯ В РАУНДЕ!", "ROUND DRAW!"),
+					r_txt,
+					1.75
+				)
+		"match_over":
+			var mw: int = int(ev.get("winner", -1))
+			var w0_m: int = int(ev.get("w0", 0))
+			var w1_m: int = int(ev.get("w1", 0))
+			var m_txt: String = String(ev.get("reason_en" if Loc.is_en() else "reason_ru", ""))
+			var raw_ml: Variant = ev.get("cells", [])
+			var mlcells: Array[Vector2i] = _unpack_cells(raw_ml) if is_guest_view else (raw_ml as Array[Vector2i])
+			if not mlcells.is_empty():
+				board_view.flash_strike(mlcells, true)
+			if not is_guest_view:
+				_show_pvp_match_result(mw == 0, w0_m, w1_m, m_txt)
+
+
+func _render_pvp_from_model(animate_move: bool) -> void:
+	if _pvp == null:
+		return
+	var p0: PvPArenaModel.PlayerState = _pvp.players[0]
+	var p1: PvPArenaModel.PlayerState = _pvp.players[1]
+	var is_tp_caster: bool = (_pvp.phase == PvPArenaModel.Phase.TELEPORT_FREEZE and _pvp.teleport_caster == 0)
+	var is_tp_frozen: bool = (_pvp.phase == PvPArenaModel.Phase.TELEPORT_FREEZE and _pvp.teleport_caster == 1)
+	var board_locked: bool = (_app_state != AppState.PLAYING) or _is_modal_open() or (_pvp.phase == PvPArenaModel.Phase.ROUND_OVER) or (_pvp.phase == PvPArenaModel.Phase.MATCH_OVER)
+	var valid_m: Array[Vector2i] = _pvp.get_valid_moves_for(0) if not board_locked else []
+
+	_player_cell = p0.cell
+	_current_piece = p0.piece
+	_moves_left_for_coin = p0.moves_left
+	_board_size = PvPArenaModel.BOARD_SIZE
+
+	var cd_max: float = PvPArenaModel.QUEEN_MOVE_COOLDOWN if p0.is_queen() else PvPArenaModel.MOVE_COOLDOWN
+	var p0_cd_ratio: float = clampf(p0.move_cooldown / maxf(cd_max, 0.01), 0.0, 1.0)
+	var r_cd_max: float = PvPArenaModel.QUEEN_MOVE_COOLDOWN if p1.is_queen() else PvPArenaModel.MOVE_COOLDOWN
+	var p1_cd_ratio: float = clampf(p1.move_cooldown / maxf(r_cd_max, 0.01), 0.0, 1.0)
+
+	if is_tp_caster:
+		board_view.set_pvp_top_status(
+			Loc.tr_pair("ТЕЛЕПОРТ (радиус 3): ВЫБЕРИ КЛЕТКУ — %.1fс", "TELEPORT (radius 3): PICK TILE — %.1fs") % maxf(_pvp.teleport_timer, 0.0),
+			Color(0.84, 0.46, 1.0, 1.0)
+		)
+	elif is_tp_frozen:
+		board_view.set_pvp_top_status(
+			Loc.tr_pair("СТОП ВРЕМЕНИ: ТЕЛЕПОРТ ВРАГА — %.1fс", "TIME FROZEN: RIVAL TELEPORT — %.1fs") % maxf(_pvp.teleport_timer, 0.0),
+			Color(1.0, 0.44, 0.34, 1.0)
+		)
+	else:
+		board_view.set_pvp_top_status("")
+
+	board_view.set_artifact_and_buffs(
+		_pvp.artifact,
+		p0.has_shield(),
+		_pvp.slow_timer > 0.0,
+		is_tp_caster,
+		p0.shield_timer,
+		p0_cd_ratio
+	)
+	board_view.set_pvp_rival(
+		true,
+		p1.cell,
+		p1.piece,
+		p1.has_shield(),
+		p1.shield_timer,
+		p1.is_queen(),
+		p1_cd_ratio
+	)
+	board_view.set_board_state(
+		PvPArenaModel.BOARD_SIZE,
+		p0.cell,
+		p0.piece,
+		valid_m,
+		_pvp.wall_cells,
+		_pvp.coins,
+		_pvp.get_all_warning_cells(),
+		_pvp.get_warning_progress(),
+		board_locked,
+		animate_move
+	)
+	_update_pvp_hud(
+		_pvp.round_num,
+		p0.wins,
+		p1.wins,
+		p0.moves_left,
+		p1.moves_left,
+		p0.piece,
+		p0.move_cooldown,
+		p0.shield_timer,
+		p0.queen_timer,
+		_pvp.slow_timer,
+		_pvp.get_warning_progress(),
+		_pvp.phase,
+		_pvp.teleport_caster,
+		_pvp.teleport_timer
+	)
+
+
+func _render_pvp_from_guest(animate_move: bool) -> void:
+	if _pvp_guest_state.is_empty():
+		return
+	var d: Dictionary = _pvp_guest_state
+	var ph: PvPArenaModel.Phase = int(d.get("ph", 0)) as PvPArenaModel.Phase
+	var s_cell: Vector2i = Vector2i(int(d.get("sx", 5)), int(d.get("sy", 11)))
+	var s_piece: ChessRules.PieceType = int(d.get("sp", 0)) as ChessRules.PieceType
+	var s_moves: int = int(d.get("sm", 5))
+	var s_cd: float = float(d.get("sc", 0.0))
+	var s_sh: float = float(d.get("ss", 0.0))
+	var s_q: float = float(d.get("sq", 0.0))
+	var s_wins: int = int(d.get("sw", 0))
+
+	var r_cell: Vector2i = Vector2i(int(d.get("rx", 6)), int(d.get("ry", 0)))
+	var r_piece: ChessRules.PieceType = int(d.get("rp", 0)) as ChessRules.PieceType
+	var r_moves: int = int(d.get("rm", 5))
+	var r_cd: float = float(d.get("rc", 0.0))
+	var r_sh: float = float(d.get("rs", 0.0))
+	var r_q: float = float(d.get("rq", 0.0))
+	var r_wins: int = int(d.get("rw", 0))
+
+	var walls: Array[Vector2i] = _unpack_cells(d.get("ws", []))
+	var warn: Array[Vector2i] = _unpack_cells(d.get("wn", []))
+	var coins_g: Array[CoinData] = []
+	var raw_c: Variant = d.get("cs", [])
+	if raw_c is Array:
+		for item: Variant in (raw_c as Array):
+			if item is Array and (item as Array).size() >= 3:
+				var ca: Array = item as Array
+				coins_g.append(CoinData.new(Vector2i(int(ca[0]), int(ca[1])), int(ca[2]) as ChessRules.PieceType))
+	var art_g: ArtifactData = null
+	var raw_a: Variant = d.get("ar", [])
+	if raw_a is Array and (raw_a as Array).size() >= 4:
+		var aa: Array = raw_a as Array
+		art_g = ArtifactData.new(Vector2i(int(aa[0]), int(aa[1])), int(aa[2]) as ArtifactData.ArtifactType, int(aa[3]))
+
+	var tp_who: int = int(d.get("tp_who", -1))
+	var tp_tm: float = float(d.get("tp_tm", 0.0))
+	var sl_tm: float = float(d.get("sl", 0.0))
+	var wp: float = float(d.get("wp", 0.0))
+	var is_tp_caster: bool = (ph == PvPArenaModel.Phase.TELEPORT_FREEZE and tp_who == 0)
+	var is_tp_frozen: bool = (ph == PvPArenaModel.Phase.TELEPORT_FREEZE and tp_who == 1)
+	var board_locked: bool = (_app_state != AppState.PLAYING) or _is_modal_open() or (ph == PvPArenaModel.Phase.ROUND_OVER) or (ph == PvPArenaModel.Phase.MATCH_OVER)
+
+	var valid_g: Array[Vector2i] = []
+	if not board_locked:
+		if is_tp_caster:
+			for dy: int in range(-PvPArenaModel.TELEPORT_RADIUS, PvPArenaModel.TELEPORT_RADIUS + 1):
+				for dx: int in range(-PvPArenaModel.TELEPORT_RADIUS, PvPArenaModel.TELEPORT_RADIUS + 1):
+					if dx == 0 and dy == 0:
+						continue
+					var tc: Vector2i = s_cell + Vector2i(dx, dy)
+					if ChessRules.is_inside_board(tc, PvPArenaModel.BOARD_SIZE) and not walls.has(tc) and tc != r_cell:
+						valid_g.append(tc)
+		elif ph == PvPArenaModel.Phase.FIGHTING and s_cd <= 0.0:
+			valid_g = ChessRules.get_valid_moves(s_cell, s_piece, walls, PvPArenaModel.BOARD_SIZE)
+
+	_player_cell = s_cell
+	_current_piece = s_piece
+	_moves_left_for_coin = s_moves
+	_board_size = PvPArenaModel.BOARD_SIZE
+
+	if is_tp_caster:
+		board_view.set_pvp_top_status(
+			Loc.tr_pair("ТЕЛЕПОРТ (радиус 3): ВЫБЕРИ КЛЕТКУ — %.1fс", "TELEPORT (radius 3): PICK TILE — %.1fs") % maxf(tp_tm, 0.0),
+			Color(0.84, 0.46, 1.0, 1.0)
+		)
+	elif is_tp_frozen:
+		board_view.set_pvp_top_status(
+			Loc.tr_pair("СТОП ВРЕМЕНИ: ТЕЛЕПОРТ ВРАГА — %.1fс", "TIME FROZEN: RIVAL TELEPORT — %.1fs") % maxf(tp_tm, 0.0),
+			Color(1.0, 0.44, 0.34, 1.0)
+		)
+	else:
+		board_view.set_pvp_top_status("")
+
+	board_view.set_artifact_and_buffs(
+		art_g,
+		s_sh > 0.0,
+		sl_tm > 0.0,
+		is_tp_caster,
+		s_sh,
+		clampf(s_cd / PvPArenaModel.MOVE_COOLDOWN, 0.0, 1.0)
+	)
+	board_view.set_pvp_rival(
+		true,
+		r_cell,
+		r_piece,
+		r_sh > 0.0,
+		r_sh,
+		r_q > 0.0,
+		clampf(r_cd / PvPArenaModel.MOVE_COOLDOWN, 0.0, 1.0)
+	)
+	board_view.set_board_state(
+		PvPArenaModel.BOARD_SIZE,
+		s_cell,
+		s_piece,
+		valid_g,
+		walls,
+		coins_g,
+		warn,
+		wp,
+		board_locked,
+		animate_move
+	)
+	_update_pvp_hud(
+		int(d.get("rn", 1)),
+		s_wins,
+		r_wins,
+		s_moves,
+		r_moves,
+		s_piece,
+		s_cd,
+		s_sh,
+		s_q,
+		sl_tm,
+		wp,
+		ph,
+		tp_who,
+		tp_tm
+	)
+
+
+func _update_pvp_hud(
+	rn: int,
+	self_wins: int,
+	rival_wins: int,
+	self_moves: int,
+	rival_moves: int,
+	self_piece: ChessRules.PieceType,
+	self_cd: float,
+	self_sh: float,
+	self_q: float,
+	shared_slow: float,
+	warn_prog: float,
+	ph: PvPArenaModel.Phase,
+	tp_who: int,
+	tp_tm: float
+) -> void:
+	var rival_name: String = Loc.tr_pair("БОТ", "BOT") if _is_pvp_bot else Loc.tr_pair("ВРАГ", "RIVAL")
+	title_label.text = Loc.tr_pair("ПВП 12×12 • РАУНД %d", "PVP 12×12 • ROUND %d") % rn
+	score_label.text = Loc.tr_pair("ТЫ: %d/2", "YOU: %d/2") % self_wins
+	best_label.text = "%s: %d/2" % [rival_name, rival_wins]
+	pip_row.visible = true
+	coin_moves_label.text = Loc.tr_pair("Ходы:", "Moves:")
+	_moves_left_for_coin = self_moves
+	_update_coin_pips()
+	danger_bar.value = warn_prog
+
+	if ph == PvPArenaModel.Phase.COUNTDOWN:
+		timer_label.text = Loc.tr_pair("Отсчёт...", "Countdown...")
+	elif ph == PvPArenaModel.Phase.TELEPORT_FREEZE:
+		timer_label.text = Loc.tr_pair("СТОП %.1fс", "FREEZE %.1fs") % maxf(tp_tm, 0.0)
+	else:
+		timer_label.text = "%s: %d/5" % [rival_name, rival_moves]
+
+	if self_q > 0.0:
+		form_label.text = Loc.tr_pair("Ферзь: %.1fс", "Queen: %.1fs") % self_q
+	else:
+		form_label.text = Loc.tr_pair("Форма: %s", "Form: %s") % ChessRules.get_piece_name(self_piece)
+	form_label.add_theme_color_override("font_color", ChessRules.get_piece_color(self_piece))
+
+	if self_cd > 0.01:
+		combo_label.text = Loc.tr_pair("КД: %.1fс", "CD: %.1fs") % self_cd
+		combo_label.add_theme_color_override("font_color", Color(1.0, 0.62, 0.28, 1.0))
+	else:
+		combo_label.text = Loc.tr_pair("Ход готов!", "Ready!")
+		combo_label.add_theme_color_override("font_color", Color(0.42, 0.94, 0.62, 1.0))
+
+	var tags: Array[String] = []
+	if ph == PvPArenaModel.Phase.TELEPORT_FREEZE:
+		tags.append(Loc.tr_pair("ТЕЛЕПОРТ %.1fс", "TELEPORT %.1fs") % maxf(tp_tm, 0.0) if tp_who == 0 else Loc.tr_pair("ЗАМОРОЖЕН!", "FROZEN!"))
+	if self_sh > 0.0:
+		tags.append(Loc.tr_pair("ЩИТ:%.0fс", "SHIELD:%.0fs") % self_sh)
+	if self_q > 0.0:
+		tags.append(Loc.tr_pair("ФЕРЗЬ:%.1fс", "QUEEN:%.1fs") % self_q)
+	if shared_slow > 0.0:
+		tags.append(Loc.tr_pair("ЧАСЫ:%.0fс", "SLOW:%.0fs") % shared_slow)
+
+	if not tags.is_empty():
+		hint_label.text = " | ".join(tags)
+		hint_label.add_theme_color_override("font_color", Color(0.42, 0.90, 0.96, 1.0))
+	else:
+		hint_label.text = Loc.tr_pair("Сруби соперника • 3 монеты • До 2 побед", "Capture rival • 3 coins • First to 2 wins")
+		hint_label.add_theme_color_override("font_color", Color(0.74, 0.72, 0.84, 1.0))
+
+	if _is_mobile:
+		rook_button.text = Loc.tr_pair("Ладья (+) прямые", "Rook (+) straight")
+		bishop_button.text = Loc.tr_pair("Слон (×) диаг.", "Bishop (×) diag.")
+		knight_button.text = Loc.tr_pair("Конь (Г) прыжок", "Knight (L) leap")
+		restart_button.text = Loc.tr_pair("Выйти", "Leave") if _is_duel else Loc.tr_pair("Заново", "Restart")
+	else:
+		rook_button.text = Loc.tr_pair("[%s] Ладья (+) прямые", "[%s] Rook (+) straight") % SettingsManager.get_key_label(_settings.key_rook)
+		bishop_button.text = Loc.tr_pair("[%s] Слон (×) диаг.", "[%s] Bishop (×) diag.") % SettingsManager.get_key_label(_settings.key_bishop)
+		knight_button.text = Loc.tr_pair("[%s] Конь (Г) прыжок", "[%s] Knight (L) leap") % SettingsManager.get_key_label(_settings.key_knight)
+		restart_button.text = Loc.tr_pair("Выйти", "Leave") if _is_duel else (Loc.tr_pair("[%s] Заново", "[%s] Restart") % SettingsManager.get_key_label(_settings.key_restart))
+
+	var can_act: bool = (_app_state == AppState.PLAYING) and not _is_modal_open() and self_q <= 0.0 and (ph == PvPArenaModel.Phase.FIGHTING or ph == PvPArenaModel.Phase.COUNTDOWN)
+	rook_button.disabled = (not can_act) or self_piece == ChessRules.PieceType.ROOK
+	bishop_button.disabled = (not can_act) or self_piece == ChessRules.PieceType.BISHOP
+	knight_button.disabled = (not can_act) or self_piece == ChessRules.PieceType.KNIGHT
+	pause_hud_button.visible = _is_pvp_bot
+
+
+func _show_pvp_match_result(did_win: bool, self_wins: int, rival_wins: int, reason: String) -> void:
+	_app_state = AppState.GAME_OVER
+	_sfx.set_music_ducked(true)
+	board_view.set_pvp_top_status("")
+	if did_win:
+		_sfx.play_achievement()
+		duel_result_title.text = Loc.tr_pair("ПОБЕДА В МАТЧЕ!", "MATCH VICTORY!")
+		duel_result_title.add_theme_color_override("font_color", Color(1.0, 0.84, 0.28, 1.0))
+	else:
+		_sfx.play_game_over()
+		duel_result_title.text = Loc.tr_pair("ПОРАЖЕНИЕ В МАТЧЕ", "MATCH DEFEAT")
+		duel_result_title.add_theme_color_override("font_color", Color(1.0, 0.34, 0.34, 1.0))
+
+	var opp_lbl: String = Loc.tr_pair("ИИ-Бот", "AI Bot") if _is_pvp_bot else Loc.tr_pair("Соперник", "Rival")
+	duel_result_reason.text = reason
+	duel_result_score.text = Loc.tr_pair("ПвП 12×12 | Ты: %d — %d :%s", "PvP 12×12 | You: %d — %d :%s") % [self_wins, rival_wins, opp_lbl]
+	duel_rematch_button.disabled = (not _is_pvp_bot) and (not _duel_opponent_connected)
+	duel_rematch_status.text = "" if (_is_pvp_bot or _duel_opponent_connected) else Loc.tr_pair("Соперник отключился.", "Opponent disconnected.")
+	_update_overlays()
