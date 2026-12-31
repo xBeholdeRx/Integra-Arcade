@@ -1012,7 +1012,9 @@ func _open_duel_lobby() -> void:
 	found_host_btn.visible = false
 	_sync_duel_mode_buttons()
 	_sync_duel_curses_button()
-	room_code_display.text = "IP: %s" % DuelClient.get_primary_local_ip()
+	var ip_disp: String = DuelClient.get_lobby_ip_display()
+	room_code_display.text = ip_disp
+	room_code_display.add_theme_font_size_override("font_size", 11 if ip_disp.contains("\n") else 14)
 	join_code_edit.text = _settings.duel_last_ip
 
 	if OS.has_feature("web"):
@@ -1074,13 +1076,17 @@ func _on_join_room_pressed() -> void:
 
 func _on_duel_host_started(local_ip: String, _port: int) -> void:
 	_sfx.play_powerup()
-	room_code_display.text = "IP: %s" % local_ip
+	var ip_disp: String = DuelClient.get_lobby_ip_display()
+	var ts_ip: String = DuelClient.get_vpn_ip()
+	room_code_display.text = ip_disp
+	room_code_display.add_theme_font_size_override("font_size", 11 if ip_disp.contains("\n") else 14)
+	var share_hint: String = ("%s / VPN: %s" % [local_ip, ts_ip]) if (not ts_ip.is_empty() and ts_ip != local_ip) else local_ip
 	duel_lobby_status.text = Loc.tr_pair(
-		"Ждём друга (%s)! IP: %s (режим можно сменить выше)",
-		"Waiting for rival (%s)! IP: %s (mode can be changed above)"
+		"Ждём друга (%s)! %s",
+		"Waiting for rival (%s)! %s"
 	) % [
 		DuelClient.get_mode_title(_selected_duel_mode),
-		local_ip,
+		share_hint,
 	]
 
 

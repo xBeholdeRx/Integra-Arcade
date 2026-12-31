@@ -480,6 +480,37 @@ static func get_primary_local_ip() -> String:
 	return "127.0.0.1"
 
 
+static func get_tailscale_ip() -> String:
+	for addr: String in get_local_ipv4_addresses():
+		var parts: PackedStringArray = addr.split(".")
+		if parts.size() == 4 and int(parts[0]) == 100:
+			var second: int = int(parts[1])
+			if second >= 64 and second <= 127:
+				return addr
+	return ""
+
+
+static func get_vpn_ip() -> String:
+	var ts: String = get_tailscale_ip()
+	if not ts.is_empty():
+		return ts
+	for addr: String in get_local_ipv4_addresses():
+		if addr.begins_with("26."):
+			return addr
+	return ""
+
+
+static func get_lobby_ip_display() -> String:
+	var local_ip: String = get_primary_local_ip()
+	var ts_ip: String = get_tailscale_ip()
+	if not ts_ip.is_empty() and ts_ip != local_ip:
+		return "LAN: %s\nTailscale: %s" % [local_ip, ts_ip]
+	var vpn_ip: String = get_vpn_ip()
+	if not vpn_ip.is_empty() and vpn_ip != local_ip:
+		return "LAN: %s\nVPN: %s" % [local_ip, vpn_ip]
+	return "IP: %s" % local_ip
+
+
 static func _collect_broadcast_targets() -> PackedStringArray:
 	var targets: PackedStringArray = PackedStringArray(["255.255.255.255"])
 	for addr: String in get_local_ipv4_addresses():
