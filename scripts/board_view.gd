@@ -67,6 +67,8 @@ var _fire_curse_active: bool = false
 var _player_cooldown_ratio: float = 0.0
 
 var _pvp_rival_active: bool = false
+var _pvp_rival_alive: bool = true
+var _pvp_player_alive: bool = true
 var _pvp_rival_cell: Vector2i = Vector2i(-1, -1)
 var _pvp_rival_piece: ChessRules.PieceType = ChessRules.PieceType.ROOK
 var _pvp_rival_shield: bool = false
@@ -615,13 +617,17 @@ func set_pvp_rival(
 	has_shield: bool = false,
 	shield_timer: float = 0.0,
 	queen_active: bool = false,
-	cooldown_ratio: float = 0.0
+	cooldown_ratio: float = 0.0,
+	rival_alive: bool = true,
+	self_alive: bool = true
 ) -> void:
-	var was_active: bool = _pvp_rival_active
+	var was_active: bool = _pvp_rival_active and _pvp_rival_alive
 	var prev_cell: Vector2i = _pvp_rival_cell
 	var prev_visual: Vector2 = _cell_to_board_center(_pvp_rival_cell) + _pvp_rival_dash_offset
 
 	_pvp_rival_active = active
+	_pvp_rival_alive = rival_alive if active else true
+	_pvp_player_alive = self_alive if active else true
 	_pvp_rival_cell = cell
 	_pvp_rival_piece = piece
 	_pvp_rival_shield = has_shield
@@ -629,7 +635,7 @@ func set_pvp_rival(
 	_pvp_rival_queen = queen_active
 	_pvp_rival_cooldown_ratio = clampf(cooldown_ratio, 0.0, 1.0)
 
-	if not active:
+	if not active or not _pvp_rival_alive:
 		if _pvp_rival_tween != null and _pvp_rival_tween.is_running():
 			_pvp_rival_tween.kill()
 		_pvp_rival_dash_offset = Vector2.ZERO
@@ -1454,7 +1460,7 @@ func _on_world_drawer_draw() -> void:
 			var mpos: Vector2 = _cell_to_board_pos(move_cell)
 			var has_matching_coin: bool = _has_matching_coin_at(move_cell)
 			var has_artifact: bool = (_artifact != null and _artifact.cell == move_cell)
-			var has_phantom: bool = (_phantom_active and _phantom_cell == move_cell) or (_pvp_rival_active and _pvp_rival_cell == move_cell)
+			var has_phantom: bool = (_phantom_active and _phantom_cell == move_cell) or (_pvp_rival_active and _pvp_rival_alive and _pvp_rival_cell == move_cell)
 			var is_danger: bool = (
 				_warning_cells.has(move_cell)
 				or _wave_next_cells.has(move_cell)
@@ -1610,8 +1616,8 @@ func _on_world_drawer_draw() -> void:
 		var bar_ratio: float = (1.0 - _phantom_progress) if (_phantom_type == PhantomEnemy.EnemyType.KING and _king_phase == 2) else _phantom_progress
 		d.draw_rect(Rect2(ph_top_left.x + 4.0, ph_top_left.y + 27.0, roundf(24.0 * bar_ratio), 3.0), bar_col, true)
 
-	# 9г. Соперник в режиме ПвП Арена 12×12 (Чёрная фигура сверху, со своим щитом/Ферзём и кд, без подсказки его ходов!)
-	if _pvp_rival_active and ChessRules.is_inside_board(_pvp_rival_cell, _board_size):
+	# 9г. Соперник в режиме ПвП Арена 12×12 (рисуется только пока жив — при взятии мгновенно исчезает в осколках!)
+	if _pvp_rival_active and _pvp_rival_alive and ChessRules.is_inside_board(_pvp_rival_cell, _board_size):
 		var rv_visual: Vector2 = _cell_to_board_center(_pvp_rival_cell) + _pvp_rival_dash_offset
 		var rv_tl: Vector2 = Vector2(rv_visual.x - 16.0, rv_visual.y - 16.0)
 		var rv_bob: float = sin(_anim_time * 4.8 + 1.5) * 1.1
@@ -1657,8 +1663,9 @@ func _on_world_drawer_draw() -> void:
 				d.draw_rect(Rect2(g_pos.x, g_pos.y - 3.0, 1.0, 6.0), Color(0.95, 0.60, 1.0, g_ratio * 0.65), true)
 
 	# 11. Контактная тень + аура скина + фигура игрока + живые блики/орбиты скина!
-	# Если вражеская фигура срубила игрока и заняла его клетку — белая фигура убрана с доски (как в шахматах!).
-	var captured_by_enemy: bool = _is_game_over and ((_phantom_active and _phantom_cell == _player_cell) or (_pvp_rival_active and _pvp_rival_cell == _player_cell))
+	# В ПвП скрываем белую фигуру ТОЛЬКО если игрок реально выбыл (его срубили), а не когда он сам срубил соперника!
+	var captured_by_enemy: bool = (_is_game_over and _phantom_active and _phantom_cell == _player_cell) or (_pvp_rival_active and not _pvp_player_alive)
+	var show_dead_tint: bool = _is_game_over and (not _pvp_rival_active or not _pvp_player_alive)
 	var player_visual: Vector2 = _cell_to_board_center(_player_cell) + _player_dash_offset
 	var idle_bob: float = 0.0 if _is_game_over else (0.0 if sin(_anim_time * 3.4) < 0.35 else -1.0)
 	if not captured_by_enemy:
@@ -1672,9 +1679,9 @@ func _on_world_drawer_draw() -> void:
 			Color(0.0, 0.0, 0.015, 0.42),
 			true
 		)
-		if not _is_game_over:
+		if not show_dead_tint:
 			_draw_skin_under_fx(d, player_visual)
-		if _player_piece == ChessRules.PieceType.QUEEN and not _is_game_over:
+		if _player_piece == ChessRules.PieceType.QUEEN and not show_dead_tint:
 			var qglow: float = 0.24 + 0.12 * sin(_anim_time * 8.0)
 			d.draw_rect(
 				Rect2(roundf(player_visual.x - 15.0), roundf(player_visual.y - 15.0), 30.0, 30.0),
@@ -1688,11 +1695,11 @@ func _on_world_drawer_draw() -> void:
 				roundf(player_visual.x - draw_size * 0.5),
 				roundf(player_visual.y - draw_size * 0.5 + idle_bob)
 			)
-			var tint: Color = Color(1.0, 0.32, 0.32, 1.0) if _is_game_over else Color.WHITE
+			var tint: Color = Color(1.0, 0.32, 0.32, 1.0) if show_dead_tint else Color.WHITE
 			d.draw_texture_rect(piece_tex, Rect2(top_left.x, top_left.y, draw_size, draw_size), false, tint)
-		if not _is_game_over:
+		if not show_dead_tint:
 			_draw_skin_over_fx(d, player_visual, idle_bob)
-		if _has_shield and not _is_game_over:
+		if _has_shield and not show_dead_tint:
 			_draw_shield_dome(d, player_visual + Vector2(0.0, idle_bob * 0.4), _shield_timer)
 		if _player_cooldown_ratio > 0.02 and not _is_game_over:
 			d.draw_rect(Rect2(roundf(player_visual.x - 11.0), roundf(player_visual.y + 11.0), 22.0, 3.0), Color(0.05, 0.05, 0.09, 0.90), true)

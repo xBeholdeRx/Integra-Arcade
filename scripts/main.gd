@@ -4422,15 +4422,16 @@ func _on_pvp_guest_state_received(data: Dictionary) -> void:
 	if not bool(data.get("pvp", false)):
 		return
 	_pvp_guest_state = data
+	_render_pvp_from_guest(true)
 	var ph: int = int(data.get("ph", 0))
 	if ph == int(PvPArenaModel.Phase.MATCH_OVER) and _app_state == AppState.PLAYING:
 		var mw: int = int(data.get("mw_idx", -1))
 		var sw: int = int(data.get("sw", 0))
 		var rw: int = int(data.get("rw", 0))
-		var reason: String = String(data.get("rr_en" if Loc.is_en() else "rr_ru", ""))
+		var cause: String = String(data.get("rcause", ""))
+		var fallback: String = String(data.get("rr_en" if Loc.is_en() else "rr_ru", ""))
+		var reason: String = _format_pvp_reason(cause, mw, fallback)
 		_show_pvp_match_result(mw == 0, sw, rw, reason)
-		return
-	_render_pvp_from_guest(true)
 
 
 func _consume_pvp_events() -> void:
@@ -4448,7 +4449,7 @@ func _mirror_pvp_event_for_guest(ev: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	for k: Variant in ev.keys():
 		var val: Variant = ev[k]
-		if k == "player" or k == "caster" or k == "winner":
+		if k == "player" or k == "caster" or k == "winner" or k == "attacker" or k == "victim":
 			var iv: int = int(val)
 			out[k] = (1 - iv) if (iv == 0 or iv == 1) else iv
 		elif k == "cell" or k == "from" or k == "to" or k == "target_cell":
@@ -4581,15 +4582,30 @@ func _apply_pvp_event_fx(ev: Dictionary, is_guest_view: bool) -> void:
 				board_view.flash_strike(scells, false)
 				if _settings.screen_shake:
 					board_view.trigger_shake(4.0, 0.16)
+		"capture":
+			var atk: int = int(ev.get("attacker", 0))
+			var cap_c: Vector2i = _unpack_pvp_vec(ev.get("cell", Vector2i.ZERO))
+			if atk == 0:
+				board_view.spawn_obsidian_shards(cap_c, 20)
+				board_view.spawn_sparks(cap_c, Color(1.0, 0.84, 0.30, 1.0), 16)
+				board_view.spawn_score_popup(cap_c, Loc.tr_pair("СРУБЛЕН!", "CAPTURED!"), Color(1.0, 0.86, 0.32, 1.0))
+			else:
+				board_view.spawn_sparks(cap_c, Color(1.0, 0.32, 0.28, 1.0), 22)
+				board_view.spawn_score_popup(cap_c, Loc.tr_pair("ТЕБЯ СРУБИЛИ!", "CAPTURED!"), Color(1.0, 0.34, 0.34, 1.0))
+			if _settings.screen_shake:
+				board_view.trigger_shake(6.0, 0.22)
+			_vibrate(65)
 		"round_over":
 			var win_idx: int = int(ev.get("winner", -1))
 			var w0_r: int = int(ev.get("w0", 0))
 			var w1_r: int = int(ev.get("w1", 0))
-			var r_txt: String = String(ev.get("reason_en" if Loc.is_en() else "reason_ru", ""))
+			var cause_r: String = String(ev.get("cause", ""))
+			var fb_r: String = String(ev.get("reason_en" if Loc.is_en() else "reason_ru", ""))
+			var r_txt: String = _format_pvp_reason(cause_r, win_idx, fb_r)
 			var raw_l: Variant = ev.get("cells", [])
 			var lcells: Array[Vector2i] = _unpack_cells(raw_l) if is_guest_view else (raw_l as Array[Vector2i])
 			if not lcells.is_empty():
-				board_view.flash_strike(lcells, true)
+				board_view.flash_strike(lcells, win_idx != 0)
 			if win_idx == 0:
 				_sfx.play_enemy_kill()
 				board_view.show_arena_banner(
@@ -4615,13 +4631,35 @@ func _apply_pvp_event_fx(ev: Dictionary, is_guest_view: bool) -> void:
 			var mw: int = int(ev.get("winner", -1))
 			var w0_m: int = int(ev.get("w0", 0))
 			var w1_m: int = int(ev.get("w1", 0))
-			var m_txt: String = String(ev.get("reason_en" if Loc.is_en() else "reason_ru", ""))
+			var cause_m: String = String(ev.get("cause", ""))
+			var fb_m: String = String(ev.get("reason_en" if Loc.is_en() else "reason_ru", ""))
+			var m_txt: String = _format_pvp_reason(cause_m, mw, fb_m)
 			var raw_ml: Variant = ev.get("cells", [])
 			var mlcells: Array[Vector2i] = _unpack_cells(raw_ml) if is_guest_view else (raw_ml as Array[Vector2i])
 			if not mlcells.is_empty():
-				board_view.flash_strike(mlcells, true)
+				board_view.flash_strike(mlcells, mw != 0)
 			if not is_guest_view:
+				_render_pvp_from_model(true)
 				_show_pvp_match_result(mw == 0, w0_m, w1_m, m_txt)
+
+
+func _format_pvp_reason(cause: String, win_idx: int, fallback: String) -> String:
+	match cause:
+		"capture":
+			if win_idx == 0:
+				return Loc.tr_pair("Ты срубил фигуру соперника!", "You captured your rival!")
+			return Loc.tr_pair("Тебя срубила фигура соперника!", "Captured by your rival!")
+		"moves":
+			if win_idx == 0:
+				return Loc.tr_pair("У соперника закончились ходы!", "Rival ran out of moves!")
+			return Loc.tr_pair("У тебя закончились ходы!", "You ran out of moves!")
+		"blast":
+			if win_idx == 0:
+				return Loc.tr_pair("Соперника накрыло руническим взрывом!", "Rival struck by a runic blast!")
+			return Loc.tr_pair("Тебя накрыло руническим взрывом!", "Struck by a runic blast!")
+		"draw_blast":
+			return Loc.tr_pair("Обоих накрыло взрывом — переигровка!", "Both blasted — round replay!")
+	return fallback
 
 
 func _render_pvp_from_model(animate_move: bool) -> void:
@@ -4632,7 +4670,9 @@ func _render_pvp_from_model(animate_move: bool) -> void:
 	var is_tp_caster: bool = (_pvp.phase == PvPArenaModel.Phase.TELEPORT_FREEZE and _pvp.teleport_caster == 0)
 	var is_tp_frozen: bool = (_pvp.phase == PvPArenaModel.Phase.TELEPORT_FREEZE and _pvp.teleport_caster == 1)
 	var board_locked: bool = (_app_state != AppState.PLAYING) or _is_modal_open() or (_pvp.phase == PvPArenaModel.Phase.ROUND_OVER) or (_pvp.phase == PvPArenaModel.Phase.MATCH_OVER)
-	var valid_m: Array[Vector2i] = _pvp.get_valid_moves_for(0) if not board_locked else []
+	var valid_m: Array[Vector2i] = []
+	if not board_locked:
+		valid_m = _pvp.get_valid_moves_for(0)
 
 	_player_cell = p0.cell
 	_current_piece = p0.piece
@@ -4672,7 +4712,9 @@ func _render_pvp_from_model(animate_move: bool) -> void:
 		p1.has_shield(),
 		p1.shield_timer,
 		p1.is_queen(),
-		p1_cd_ratio
+		p1_cd_ratio,
+		p1.alive,
+		p0.alive
 	)
 	board_view.set_board_state(
 		PvPArenaModel.BOARD_SIZE,
@@ -4716,6 +4758,7 @@ func _render_pvp_from_guest(animate_move: bool) -> void:
 	var s_sh: float = float(d.get("ss", 0.0))
 	var s_q: float = float(d.get("sq", 0.0))
 	var s_wins: int = int(d.get("sw", 0))
+	var s_alive: bool = bool(d.get("sa", true))
 
 	var r_cell: Vector2i = Vector2i(int(d.get("rx", 6)), int(d.get("ry", 0)))
 	var r_piece: ChessRules.PieceType = int(d.get("rp", 0)) as ChessRules.PieceType
@@ -4724,6 +4767,7 @@ func _render_pvp_from_guest(animate_move: bool) -> void:
 	var r_sh: float = float(d.get("rs", 0.0))
 	var r_q: float = float(d.get("rq", 0.0))
 	var r_wins: int = int(d.get("rw", 0))
+	var r_alive: bool = bool(d.get("ra", true))
 
 	var walls: Array[Vector2i] = _unpack_cells(d.get("ws", []))
 	var warn: Array[Vector2i] = _unpack_cells(d.get("wn", []))
@@ -4794,7 +4838,9 @@ func _render_pvp_from_guest(animate_move: bool) -> void:
 		r_sh > 0.0,
 		r_sh,
 		r_q > 0.0,
-		clampf(r_cd / PvPArenaModel.MOVE_COOLDOWN, 0.0, 1.0)
+		clampf(r_cd / PvPArenaModel.MOVE_COOLDOWN, 0.0, 1.0),
+		r_alive,
+		s_alive
 	)
 	board_view.set_board_state(
 		PvPArenaModel.BOARD_SIZE,

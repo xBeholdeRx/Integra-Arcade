@@ -52,6 +52,7 @@ class PlayerState extends RefCounted:
 	var shield_timer: float = 0.0
 	var queen_timer: float = 0.0
 	var wins: int = 0
+	var alive: bool = true
 
 	func has_shield() -> bool:
 		return shield_timer > 0.0
@@ -66,6 +67,7 @@ var round_num: int = 1
 var phase_timer: float = COUNTDOWN_DURATION
 var last_countdown_digit: int = 4
 var round_winner: int = -1
+var round_cause: String = ""
 var round_reason_ru: String = ""
 var round_reason_en: String = ""
 var match_winner: int = -1
@@ -133,11 +135,13 @@ func _start_round() -> void:
 		p.move_cooldown = 0.0
 		p.shield_timer = 0.0
 		p.queen_timer = 0.0
+		p.alive = true
 
 	phase = Phase.COUNTDOWN
 	phase_timer = COUNTDOWN_DURATION
 	last_countdown_digit = 4
 	round_winner = -1
+	round_cause = ""
 	round_reason_ru = ""
 	round_reason_en = ""
 	teleport_caster = -1
@@ -318,8 +322,11 @@ func attempt_cell_action(p_idx: int, target_cell: Vector2i) -> bool:
 		if rival.has_shield():
 			_trigger_shield_warp(rival_idx, p_idx)
 		else:
+			rival.alive = false
+			_push_event("capture", {"attacker": p_idx, "victim": rival_idx, "cell": target_cell})
 			_finish_round(
 				p_idx,
+				"capture",
 				"Срублен фигурой соперника!",
 				"Captured by rival's piece!",
 				[target_cell]
@@ -343,8 +350,10 @@ func attempt_cell_action(p_idx: int, target_cell: Vector2i) -> bool:
 					p.moves_left = MAX_MOVES
 					_trigger_shield_warp(p_idx, rival_idx)
 				else:
+					p.alive = false
 					_finish_round(
 						rival_idx,
+						"moves",
 						"Закончились ходы без монеты!",
 						"Ran out of moves without a coin!",
 						[]
@@ -600,19 +609,24 @@ func _resolve_strike_cells(strike_cells: Array[Vector2i], fire_owner: int = -1) 
 		hit1 = false
 
 	if hit0 and hit1:
+		players[0].alive = false
+		players[1].alive = false
 		# Обоих накрыло одновременно — переигровка / ничья раунда (или приоритет владельцу Руны Огня)
 		if fire_owner == 0 or fire_owner == 1:
-			_finish_round(fire_owner, "Накрыло рунической атакой!", "Hit by a runic blast!", strike_cells)
+			_finish_round(fire_owner, "blast", "Накрыло рунической атакой!", "Hit by a runic blast!", strike_cells)
 		else:
-			_finish_round(-1, "Обоих накрыло взрывом — переигровка!", "Both blasted — round replay!", strike_cells)
+			_finish_round(-1, "draw_blast", "Обоих накрыло взрывом — переигровка!", "Both blasted — round replay!", strike_cells)
 	elif hit0:
-		_finish_round(1, "Накрыло руническим взрывом!", "Struck by a runic blast!", strike_cells)
+		players[0].alive = false
+		_finish_round(1, "blast", "Накрыло руническим взрывом!", "Struck by a runic blast!", strike_cells)
 	elif hit1:
-		_finish_round(0, "Соперника накрыло руническим взрывом!", "Rival struck by a runic blast!", strike_cells)
+		players[1].alive = false
+		_finish_round(0, "blast", "Соперника накрыло руническим взрывом!", "Rival struck by a runic blast!", strike_cells)
 
 
-func _finish_round(winner_idx: int, reason_ru: String, reason_en: String, lethal_cells: Array[Vector2i]) -> void:
+func _finish_round(winner_idx: int, cause: String, reason_ru: String, reason_en: String, lethal_cells: Array[Vector2i]) -> void:
 	round_winner = winner_idx
+	round_cause = cause
 	round_reason_ru = reason_ru
 	round_reason_en = reason_en
 	if winner_idx == 0 or winner_idx == 1:
@@ -624,6 +638,7 @@ func _finish_round(winner_idx: int, reason_ru: String, reason_en: String, lethal
 		phase_timer = 0.0
 		_push_event("match_over", {
 			"winner": match_winner,
+			"cause": cause,
 			"w0": players[0].wins,
 			"w1": players[1].wins,
 			"reason_ru": reason_ru,
@@ -635,6 +650,7 @@ func _finish_round(winner_idx: int, reason_ru: String, reason_en: String, lethal
 		phase_timer = ROUND_OVER_DELAY
 		_push_event("round_over", {
 			"winner": winner_idx,
+			"cause": cause,
 			"w0": players[0].wins,
 			"w1": players[1].wins,
 			"reason_ru": reason_ru,
@@ -899,6 +915,7 @@ func pack_state_for_guest() -> Dictionary:
 		"ss": players[1].shield_timer,
 		"sq": players[1].queen_timer,
 		"sw": players[1].wins,
+		"sa": players[1].alive,
 		# rival (Хост = p0)
 		"rx": p0_m.x,
 		"ry": p0_m.y,
@@ -908,10 +925,12 @@ func pack_state_for_guest() -> Dictionary:
 		"rs": players[0].shield_timer,
 		"rq": players[0].queen_timer,
 		"rw": players[0].wins,
+		"ra": players[0].alive,
 		"ws": walls_m,
 		"cs": coins_arr,
 		"ar": art_arr,
 		"wn": warn_m,
+		"rcause": round_cause,
 		"rr_ru": round_reason_ru,
 		"rr_en": round_reason_en,
 		"rw_idx": (0 if round_winner == 1 else (1 if round_winner == 0 else -1)),
